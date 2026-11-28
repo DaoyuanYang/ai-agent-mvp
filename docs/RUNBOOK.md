@@ -19,7 +19,7 @@ python3 smoke_test.py --real   # 真后端：本机 Ollama 跑预设任务（约
 
 ```bash
 python3 -m unittest discover -p "test_*.py" -v
-# 期望：41 tests OK —— 配置兜底链(14) + agent 循环(7) + 沙箱工具(20)
+# 期望：91 tests OK —— 配置(14) + 循环(7) + 工具(29) + 会话(12) + HTTP(19) + 流式/停止(10)
 ```
 
 ### ③ curl 直连 SSE（协议级，看原始事件帧）
@@ -28,7 +28,14 @@ python3 -m unittest discover -p "test_*.py" -v
 curl -s -N http://127.0.0.1:8899/api/chat \
   -H 'Content-Type: application/json' \
   -d '{"message":"我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？","backend":{"type":"ollama"}}'
-# 期望序列：12×step（llm_call/reasoning/tool_call/tool_result 各 3）→ final(带 stats) → done
+# 期望序列（流式）：session 首帧 → step(llm_call) → token×N(reasoning) → token×N(content)
+#   → step(tool_call/tool_result) 循环 → final(带全文+stats) → done
+# MVP_STREAM=0 时退回：session → step(llm_call/reasoning/tool_*) 循环 → final → done（无 token 帧）
+
+# 停止端点（没在跑时幂等返回 ok:false）
+curl -s http://127.0.0.1:8899/api/stop -H 'Content-Type: application/json' \
+  -d '{"session_id":"s_nonexistent"}'
+# 期望：{"ok": false, "note": "该会话当前没有运行中的任务"}
 ```
 
 ### ④ 浏览器手测（UI 级，即 README 里的截图）
@@ -37,8 +44,13 @@ curl -s -N http://127.0.0.1:8899/api/chat \
 python3 agent_mvp.py          # 打开 http://127.0.0.1:8899
 ```
 
-点右下「▶ 预设任务」→ 期望：时间线逐步长出（含「🧠 模型思考片段」折叠块）、
-顶栏变成 `轮数 / 工具调用 / tokens / 耗时` 四项实测值、最终答案列出 5 个实验。
+- **预设任务**：点右下「▶ 预设任务」→ 时间线**逐 token 长出**（先🧠思考折叠块实时增长、
+  内容开始后思考块自动收起），顶栏 `轮数 / 工具调用 / tokens / 耗时` 实时更新，
+  最终答案列出 5 个实验。
+- **停止**：长任务运行中点「■ 停止」→ ≤1 个 chunk 内时间线停住，半截气泡尾部出现
+  「（已停止）」，按钮恢复「发送」；再发下一条历史不串。
+- **会话**：左栏出现会话（标题=首问前 40 字）；发第二问 → 点另一个会话/新会话再点回来，
+  完整回放；刷新页面自动恢复上次会话；删除带 confirm。
 
 ### ⑤ 失败路径（也必须按预期报错）
 
@@ -111,6 +123,9 @@ python3 -u agent_mvp.py --no-open   # 启动打印：本地 config.json = 加载
 | 400「缺少 api_key」 | 三级兜底全空 | 填输入框，或设 `MVP_API_KEY`，或设 `config.json` 里 `apiKeyEnv` 指定的变量 |
 | 自定义 API 表单是空的 | `config.json` 缺失/损坏 | 看 `/api/health` 的 `local_config.error`；或直接手填三格 |
 | 「模型连续返回空内容」 | 换的模型不支持 tools 或输出抽风 | 换回 `qwen3.8:27b`，或用 `OLLAMA_MODEL` 试其他已拉模型 |
+| 时间线是整段蹦出、没有逐字长 | 流式没生效 | 看启动打印「token 流式 = 开」；`MVP_STREAM=0` 会关掉；后端无 `stream_chat` 自动回退非流式 |
+| 点「■ 停止」没立刻停 | 非流式调用阻塞中，或已到最后一个 chunk | 流式 ≤1 chunk 生效；非流式要等本次 `chat()` 返回到检查点（下一轮开始前） |
+| 停止后时间线没变红 | 正常 | 停止不是错误：半截气泡标「（已停止）」，不弹红色 error 气泡 |
 | 时间线卡住不动 | 中间有代理缓冲 SSE | 直连 `127.0.0.1:8899`，别走反代/压缩中间层 |
 | 启动后没看到打印 | stdout 被重定向时 Python 块缓冲 | 用 `python3 -u`，或在终端直接跑 |
 

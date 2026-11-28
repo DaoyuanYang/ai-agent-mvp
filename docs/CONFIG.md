@@ -13,6 +13,7 @@
 | `MVP_LLM_TIMEOUT` | `300` | 单次 LLM 调用超时（秒），见 [RUNBOOK.md](RUNBOOK.md) 踩坑 1 |
 | `MVP_CONFIG` | 脚本同目录的 `config.json` | 指向别的兜底配置文件（测试用它做隔离） |
 | `MVP_QUIET` | 未设置 | `1` = 静默访问日志（默认打一行 `IP "METHOD path" status bytes ms` 到 stderr，永不记 body/header） |
+| `MVP_STREAM` | 开 | `0` = 关 token 级流式（退回 P5 整段返回；后端无 `stream_chat` 时也自动走非流式） |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Ollama 地址 |
 | `OLLAMA_API_KEY` | `ollama` | Ollama 无需鉴权，占位即可 |
 | `OLLAMA_MODEL` | `qwen3.8:27b` | 本地模型（可换 `qwen3.6:35b-mlx` 等已拉模型） |

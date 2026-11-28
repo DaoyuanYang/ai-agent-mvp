@@ -2,7 +2,7 @@
 
 > ai-agent-mvp 文档套件 · 服务只绑 `127.0.0.1`，默认端口 **8899**（`--port` 可换）。
 > 路由：`GET /`（静态 UI）、`GET /api/health`、`POST /api/chat`（SSE）、
-> `GET /api/sessions`、`GET/DELETE /api/sessions/{id}`（会话 REST）。
+> `POST /api/stop`（停止）、`GET /api/sessions`、`GET/DELETE /api/sessions/{id}`（会话 REST）。
 > 路由实现见 `Handler`（`agent_mvp.py:697`），刻意不用框架，就几个 `if`。
 
 ## `GET /`
@@ -107,6 +107,22 @@ id 白名单 `s_[0-9a-z_]+`，非法 id（如 `../../etc/passwd`）在触碰文�
 （`SessionStore._path`，`agent_mvp.py:489`）。侧栏回放由 `GET /api/sessions/{id}` 取
 `messages`，前端 `renderMessage()` 从 OpenAI 形状消息派生时间线（`static/app.js` §3）。
 
+## `POST /api/stop`
+
+停止该会话运行中的任务（Content-Type / Origin 防线同 `/api/chat`）：
+
+```json
+{"session_id": "s_…"}
+```
+
+| 返回 | 含义 |
+| --- | --- |
+| `{"ok": true}` | 已置位 stop_event，agent 在**下一个检查点**（每轮开始前 / 每个流 chunk 后）发 `stopped` 收尾 |
+| `{"ok": false, "note": "该会话当前没有运行中的任务"}` | 没在跑（幂等，不算错误，仍是 200） |
+
+停止不杀线程：正在阻塞中的非流式 `chat()` 要等本次调用返回才到检查点；流式则 ≤1 个 chunk 生效。
+半截 content **不落盘**（历史里不留残缺 assistant 消息），`stats` 随 `stopped` 帧带回并记入 `runs`。
+
 ## SSE 事件协议
 
 每帧格式：`data: {"event": "<名>", "data": {…}}\n\n`（UTF-8，帧间空行分隔，HTTP/1.0 靠连接关闭定界）。
@@ -115,15 +131,22 @@ id 白名单 `s_[0-9a-z_]+`，非法 id（如 `../../etc/passwd`）在触碰文�
 | --- | --- | --- |
 | `session` | `id`, `title`, `created` | **首帧**：本条消息所属会话（新建或续接同一个），浏览器记入 `mvp_last_session` |
 | `step` | `type:"llm_call"`, `turn`, `model` | 第 N 轮开始调模型 |
-| `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 思考模型的推理片段 |
+| `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 非流式整段推理；流式下推理走 `token` 帧，此帧不再出现 |
 | `step` | `type:"tool_call"`, `turn`, `name`, `args` | 模型要调工具（args 已解析成对象；JSON 解析失败则为 `{"_invalid_json": true}` 且**不执行工具**） |
 | `step` | `type:"tool_result"`, `turn`, `name`, `text`（≤1200 字） | 工具返回（**全量结果进上下文**，时间线只显示截断版） |
 | `step` | `type:"note"`, `turn`, `text` | 提示（如「模型返回空内容，重试一次」） |
-| `final` | `text`, `stats{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}` | 最终答案 + 统计，顶栏指标由此填充 |
+| `token` | `kind:"content"\|"reasoning"`, `text` | **流式增量**（`MVP_STREAM` 开且后端支持时）：content 逐字、reasoning 逐段；前端 `textContent +=` 增量渲染 |
+| `final` | `text`, `stats{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}` | 最终答案 + 统计（流式下 `text` 为全文，前端用它覆盖增量拼接结果），顶栏指标由此填充 |
 | `error` | `message`, `stats?` | 失败（LLM 错误 / 连续空内容 / 达到最大轮数）；有 stats 时顶栏照样填 |
+| `stopped` | `stats` | 用户点停止且检查点命中（每轮开始前 / 每个流 chunk 后）；**不发 final**，历史里也不留半截 assistant 消息 |
 | `done` | `{}` | 流结束（服务端 `finally` 必发，浏览器据此解锁按钮 + 刷新会话侧栏） |
 
-一次典型成功流（实测 13 step）：`session → 3×llm_call + 3×reasoning + 3×tool_call + 3×tool_result → final → done`。
+一次典型成功流（流式，实测）：`session → llm_call → token×N(reasoning) → token×N(content)
+→ tool_call/tool_result（每轮重复）→ … → final → done`。
+非流式（`MVP_STREAM=0` 或后端无 `stream_chat`）无 `token` 帧，reasoning 合并进 `step` 帧。
+
+流式的回退语义（`run_agent.call_llm()`）：`stream_chat` **起跑前**失败（HTTP 错误等）自动回退
+一次非流式 `chat()`；已吐过 `token` 再断流则直接 `error`，绝不重复渲染。
 
 截断与上限一览（防止时间线/上下文爆炸）：
 
@@ -142,6 +165,8 @@ const reader = resp.body.getReader(), dec = new TextDecoder(); let buf = "";
 // 按 \n\n 切帧 → 逐行取 "data: " 前缀 → JSON.parse → handle(event, data)
 ```
 
-`handle()` 的分发规则：`session` 记会话 id（存 `mvp_last_session`）、`step` 进时间线
-（所有内容先过 `esc()` 转义再进 `innerHTML`）、`final`/`error` 填顶栏指标、
-`done` 解锁按钮并刷新会话侧栏。请求体的 `session_id` 取自当前会话（`static/app.js` §5 `send()`）。
+`handle()` 的分发规则：`session` 记会话 id（存 `mvp_last_session`）、`token` 增量长气泡
+（`textContent +=`，绝不重建 innerHTML）、`step` 进时间线（所有内容先过 `esc()` 转义再进
+`innerHTML`）、`final`/`error` 填顶栏指标（流式下用 `final.text` 覆盖增量拼接）、
+`stopped` 把半截气泡标「已停止」、`done` 解锁按钮并刷新会话侧栏。
+请求体的 `session_id` 取自当前会话（`static/app.js` §5 `send()`）。

@@ -4,7 +4,8 @@
 AI Agent MVP —— 单文件本地 Web Agent（原理验证型）
 
 一个不依赖任何 agent 框架的最小 agent：
-    LLM + 工具调用循环（≤10 轮） + 3 个只读沙箱工具 + 单页 Web UI（SSE 实时时间线）
+    LLM + 工具调用循环（≤10 轮） + 4 个沙箱工具（3 读 1 写） + 会话持久化
+    + token 级 SSE 流式时间线 + 单页 Web UI
 
 运行：
     python3 agent_mvp.py            # → http://127.0.0.1:8899 （自动开浏览器）
@@ -57,6 +58,7 @@ MAX_REASONING_SHOW = 800        # 时间线上「模型思考片段」展示上�
 MAX_TOOL_RESULT_SHOW = 1200     # 时间线上 tool_result 展示上限（字符）
 MAX_LIST_ENTRIES = 200          # list_dir 单次返回上限（项）
 QUIET = os.environ.get("MVP_QUIET") == "1"   # 1 = 静默访问日志
+STREAM = os.environ.get("MVP_STREAM", "1") != "0"   # 0 = 关 token 级流式（退回整段返回）
 OUTPUT_DIRNAME = "output"     # 写沙箱：write_file 只允许写 <DATA_DIR>/output/
 MAX_WRITE_BYTES = 200_000     # write_file 单次写入上限（字节）
 # 会话持久化：每会话一个 JSON 文件（不放 DATA_DIR 内，避免被 search_files 检索到）
@@ -262,6 +264,107 @@ class OpenAICompatBackend:
                 "completion": usage.get("completion_tokens") or 0,
             },
         }
+
+    def stream_chat(self, messages, tools):
+        """流式版 chat()（生成器）：yield 归一化 chunk，末帧 `final` = chat() 同形状完整结果。
+
+        chunk 契约（run_agent 只认这三类）：
+            {"delta": str}           content 增量
+            {"reasoning_delta": str} 思考增量（Ollama `delta.reasoning` / DeepSeek
+                                     `delta.reasoning_content` 都归到这，前端只认 kind）
+            {"final": {…}}           完整返回：content/reasoning 已拼接、tool_calls 已聚合、usage 已取
+
+        实测（Ollama 0.34.4 /v1）：delta 同时带 content+reasoning；usage 在 finish_reason
+        之后的独立帧（`stream_options.include_usage` 形态）；`data: [DONE]` 收尾。
+        tool_calls 按 index 流内累积参数碎片，聚合完整才进 final。失败抛 LLMError。
+        """
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "max_tokens": MAX_TOKENS,
+            "stream": True,
+            "stream_options": {"include_usage": True},
+        }
+        if self.keep_alive:
+            payload["keep_alive"] = "1h"
+        try:
+            r = requests.post(
+                self.base_url + "/chat/completions",
+                headers={
+                    "Authorization": "Bearer " + (self.api_key or ""),
+                    "Content-Type": "application/json",
+                },
+                json=payload,
+                timeout=LLM_TIMEOUT,
+                stream=True,
+            )
+        except requests.RequestException as e:
+            raise LLMError("LLM 请求失败（%s）：%s" % (self.base_url, e)) from e
+        if r.status_code == 401:
+            raise LLMError("API key 无效或未提供（401）—— 检查右侧 api_key 输入")
+        if r.status_code != 200:
+            raise LLMError("LLM 返回 %s：%s" % (r.status_code, r.text[:300]))
+
+        content_parts, reasoning_parts = [], []
+        tc_acc = {}            # index -> {"id", "name", "arguments": 逐段拼接}
+        usage = {"prompt": 0, "completion": 0}
+        saw_done = False
+        try:
+            for raw_line in r.iter_lines():
+                if not raw_line:
+                    continue
+                # 不用 decode_unicode：SSE 响应头常缺 charset，自己按 UTF-8 解，避免 latin-1 乱码
+                line = (raw_line.decode("utf-8", "replace")
+                        if isinstance(raw_line, bytes) else raw_line)
+                if not line.startswith("data: "):
+                    continue
+                data = line[6:].strip()
+                if data == "[DONE]":
+                    saw_done = True
+                    break
+                try:
+                    ch = json.loads(data)
+                except ValueError:
+                    continue              # 半帧/脏帧忽略，等下一行
+                u = ch.get("usage")
+                if u:
+                    usage = {"prompt": u.get("prompt_tokens") or 0,
+                             "completion": u.get("completion_tokens") or 0}
+                for choice in ch.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    for key in ("reasoning", "reasoning_content"):  # Ollama / DeepSeek 字段名不同
+                        if delta.get(key):
+                            reasoning_parts.append(delta[key])
+                            yield {"reasoning_delta": delta[key]}
+                    if delta.get("content"):
+                        content_parts.append(delta["content"])
+                        yield {"delta": delta["content"]}
+                    for frag in delta.get("tool_calls") or []:
+                        slot = tc_acc.setdefault(
+                            frag.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                        if frag.get("id"):
+                            slot["id"] = frag["id"]
+                        fn = frag.get("function") or {}
+                        if fn.get("name"):
+                            slot["name"] = fn["name"]
+                        if fn.get("arguments"):
+                            slot["arguments"] += fn["arguments"]
+        except requests.RequestException as e:
+            raise LLMError("LLM 流中断（%s）：%s" % (self.base_url, e)) from e
+
+        if not saw_done:
+            raise LLMError("流式响应提前结束（未收到 [DONE]）")
+        tool_calls = normalize_tool_calls(
+            [{"id": v["id"],
+              "function": {"name": v["name"], "arguments": v["arguments"]}}
+             for _, v in sorted(tc_acc.items())])
+        yield {"final": {
+            "content": "".join(content_parts),
+            "reasoning": "".join(reasoning_parts),
+            "tool_calls": tool_calls,
+            "usage": usage,
+        }}
 
 
 def normalize_base_url(base_url: str) -> str:
@@ -582,16 +685,56 @@ class SessionStore:
 
 
 # ---------------------------------------------------------------- Agent 循环（核心）
-def run_agent(user_msg: str, backend, emit, *, history=None, on_persist=None):
+def run_agent(user_msg: str, backend, emit, *, history=None, on_persist=None,
+              stop_event=None):
     """最小 agent 循环。emit(event, data) 把每一步推给 UI。
 
     history: 之前会话的 messages（OpenAI 形状，已由 SessionStore 裁好窗口）；
     on_persist: 每 append 一条消息就回调一次（Handler 用它写盘）——
-    run_agent 本身不依赖 SessionStore，依赖方向保持 HTTP → 循环 → 后端/工具。
+    run_agent 本身不依赖 SessionStore，依赖方向保持 HTTP → 循环 → 后端/工具；
+    stop_event: threading.Event，POST /api/stop 置位 → 检查点（每轮开始前 +
+    每个流 chunk 后）命中就 emit stopped 收尾（不杀线程，半截内容不落盘）。
     """
     def persist(msg):
         if on_persist:
             on_persist(msg)
+
+    def stopped():
+        return stop_event is not None and stop_event.is_set()
+
+    def call_llm():
+        """一次 LLM 调用，返回 (resp, was_stopped)。
+
+        流式开着且后端有 stream_chat → 逐 chunk emit `token`；流式**起跑前**失败
+        自动回退一次非流式（已吐过 token 就不回退，避免时间线重复）。
+        """
+        if not (STREAM and hasattr(backend, "stream_chat")):
+            if stopped():
+                return None, True
+            return backend.chat(messages, TOOL_SPECS), False
+        parts = {"content": [], "reasoning": []}
+        emitted = False
+        try:
+            for chunk in backend.stream_chat(messages, TOOL_SPECS):
+                if "final" in chunk:            # 已完成 → 即使刚按了停止也以完成为准
+                    return chunk["final"], False
+                if stopped():                   # 检查点：chunk 之间可中断
+                    return {"content": "".join(parts["content"]),
+                            "reasoning": "".join(parts["reasoning"]),
+                            "tool_calls": [], "usage": {"prompt": 0, "completion": 0}}, True
+                if "delta" in chunk:
+                    parts["content"].append(chunk["delta"])
+                    emitted = True
+                    emit("token", {"kind": "content", "text": chunk["delta"]})
+                elif "reasoning_delta" in chunk:
+                    parts["reasoning"].append(chunk["reasoning_delta"])
+                    emitted = True
+                    emit("token", {"kind": "reasoning", "text": chunk["reasoning_delta"]})
+            raise LLMError("流式响应未收到 final 帧")
+        except LLMError:
+            if emitted:
+                raise
+            return backend.chat(messages, TOOL_SPECS), False   # 起跑失败 → 回退一次
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}]
     messages.extend(history or [])
@@ -604,9 +747,17 @@ def run_agent(user_msg: str, backend, emit, *, history=None, on_persist=None):
     empty_retries = 0
 
     for turn in range(1, MAX_TURNS + 1):
+        if stopped():                     # 检查点：每轮开始前
+            stats["elapsed"] = round(time.time() - t0, 1)
+            emit("stopped", {"stats": dict(stats)})
+            return
         stats["turns"] = turn
         emit("step", {"type": "llm_call", "turn": turn, "model": backend.model})
-        resp = backend.chat(messages, TOOL_SPECS)
+        resp, was_stopped = call_llm()
+        if was_stopped:
+            stats["elapsed"] = round(time.time() - t0, 1)
+            emit("stopped", {"stats": dict(stats)})
+            return
         stats["prompt_tokens"] += resp["usage"]["prompt"]
         stats["completion_tokens"] += resp["usage"]["completion"]
 
@@ -692,6 +843,8 @@ STATIC_FILES = {"index.html": "text/html; charset=utf-8",
 
 # 全局会话存储（测试用 mock.patch.object(agent_mvp, "STORE", …) 换成临时目录）
 STORE = SessionStore()
+ACTIVE_RUNS = {}              # sid -> threading.Event：停止按钮的落点（POST /api/stop 置位）
+ACTIVE_GUARD = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -816,6 +969,24 @@ class Handler(BaseHTTPRequestHandler):
         只有真正开跑才切到事件流，浏览器端据此区分渲染错误气泡还是时间线。
         """
         path = self.path.split("?")[0]
+        if path == "/api/stop":
+            # 停止按钮：给该会话的运行中任务置 stop_event（幂等；没在跑也返回 200）
+            if not self._post_guard():
+                return
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except Exception as e:
+                self._json({"error": "请求解析失败：%s" % e}, 400)
+                return
+            with ACTIVE_GUARD:
+                ev = ACTIVE_RUNS.get((body.get("session_id") or "").strip())
+            if ev is None:
+                self._json({"ok": False, "note": "该会话当前没有运行中的任务"})
+            else:
+                ev.set()
+                self._json({"ok": True})
+            return
         if path != "/api/chat":
             self._json({"error": "not found"}, 404)
             return
@@ -861,6 +1032,9 @@ class Handler(BaseHTTPRequestHandler):
 
         emit("session", {"id": sess["id"], "title": sess["title"],
                          "created": sess["created_at"]})
+        stop_ev = threading.Event()
+        with ACTIVE_GUARD:
+            ACTIVE_RUNS[sess["id"]] = stop_ev      # 供 POST /api/stop 置位
         try:
             # 同会话串行（两次 POST 不会交叉写盘），异会话并行
             with STORE.lock(sess["id"]):
@@ -874,12 +1048,13 @@ class Handler(BaseHTTPRequestHandler):
                 recorded = {}
 
                 def emit_rec(event, data):
-                    if event in ("final", "error") and data.get("stats"):
+                    if event in ("final", "error", "stopped") and data.get("stats"):
                         recorded["stats"] = data["stats"]
                     emit(event, data)
 
                 run_agent(msg, backend, emit_rec,
-                          history=history, on_persist=on_persist)
+                          history=history, on_persist=on_persist,
+                          stop_event=stop_ev)
                 sess["runs"].append({
                     "at": time.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
                     "stats": recorded.get("stats"),
@@ -894,6 +1069,8 @@ class Handler(BaseHTTPRequestHandler):
             traceback.print_exc()
             emit("error", {"message": "内部错误：%s: %s" % (type(e).__name__, e)})
         finally:
+            with ACTIVE_GUARD:
+                ACTIVE_RUNS.pop(sess["id"], None)
             try:
                 emit("done", {})
             except Exception:
@@ -921,6 +1098,7 @@ def main():
     print("  STATIC     = %s" % STATIC_DIR)
     print("  SESSIONS   = %s" % SESSIONS_DIR)
     print("  后端默认 = Ollama %s @ %s" % (OLLAMA["model"], OLLAMA["base_url"]))
+    print("  token 流式 = %s" % ("开" if STREAM else "关（MVP_STREAM=0）"))
     lc = load_local_config()
     print("  本地 config.json = %s" % (
         "加载成功（%s / %s，key 走环境变量 %s）" % (lc["provider"], lc["model"], lc["api_key_env"])

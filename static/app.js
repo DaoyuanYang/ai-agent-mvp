@@ -6,6 +6,7 @@ const $ = s => document.querySelector(s);
 const PRESET = "我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？";
 const WELCOME = '<div class="msg final muted">点击右下「▶ 预设任务」跑一次最小验证：agent 会自己 <b>list_dir → read_file</b> 找到你的学习路线图并回答 W3 的 5 个实验。</div>';
 let busy = false, apiKeyMem = "", abortCtrl = null, curSession = null;
+let streamBubble = null, reasonNode = null, stopFallback = null;   // P6 流式渲染态
 
 const cfg = JSON.parse(localStorage.getItem("mvp_cfg") || "{}");
 if (cfg.type) document.querySelector('input[name=be][value=' + cfg.type + ']').checked = true;
@@ -212,11 +213,40 @@ function handle(ev, d) {
     curSession = d.id;
     window.__mvpSessionId = d.id;
     localStorage.setItem("mvp_last_session", d.id);
+  } else if (ev === "token") {
+    // token 级增量：只用 appendChild/textContent 长文字，绝不重建 innerHTML（防抖动+防注入）
+    if (d.kind === "reasoning") {
+      if (!reasonNode) {
+        reasonNode = el('<div class="step">🧠 <details open><summary>模型思考中…</summary>' +
+          '<span class="rtext"></span></details></div>');
+        $("#timeline").appendChild(reasonNode); scroll();
+      }
+      reasonNode.querySelector(".rtext").textContent += d.text;
+    } else {
+      if (!streamBubble) streamBubble = renderFinal("", null);
+      if (reasonNode) { const de = reasonNode.querySelector("details"); if (de) de.open = false; }
+      streamBubble.textContent += d.text;
+      scroll();
+    }
   } else if (ev === "step") renderStep(d);
-  else if (ev === "final") renderFinal(d.text, d.stats);
-  else if (ev === "error") renderError(d.message, d.stats);
-  else if (ev === "stopped") { if (d.stats) metrics(d.stats); }
-  else if (ev === "done") { busy = false; setButtons(false); loadSessions(); }
+  else if (ev === "final") {
+    if (streamBubble) {                    // 流式已长出气泡：用权威文本覆盖拼接结果（幂等）
+      streamBubble.textContent = d.text;
+      streamBubble = null;
+      if (d.stats) metrics(d.stats);
+    } else renderFinal(d.text, d.stats);
+    reasonNode = null;
+  } else if (ev === "error") {
+    if (streamBubble) { streamBubble.classList.add("partial"); streamBubble = null; }
+    reasonNode = null;
+    renderError(d.message, d.stats);
+  } else if (ev === "stopped") {
+    // 用户点停止：半截气泡标「已停止」；工具阶段被停则补一条提示
+    if (streamBubble) { streamBubble.classList.add("partial"); streamBubble = null; }
+    else add('<div class="step note">⏹ 已停止</div>');
+    reasonNode = null;
+    if (d.stats) metrics(d.stats);
+  } else if (ev === "done") { busy = false; setButtons(false); loadSessions(); }
 }
 function setButtons(run) {
   const send = $("#send"), preset = $("#preset");
@@ -228,13 +258,18 @@ function setButtons(run) {
     preset.disabled = false;
   }
 }
-function stop() { busy = false; setButtons(false); }
+function stop() {
+  clearTimeout(stopFallback); stopFallback = null;
+  busy = false; setButtons(false);
+}
 
 // ---- 5. 发送与 SSE 解析：POST /api/chat，按 \n\n 切帧、data: 前缀取 JSON
 //    content-type 是 application/json 说明进门前就失败（如缺 key），直接弹错误气泡
 async function send(msg) {
   if (busy || !msg.trim()) return;
   busy = true; setButtons(true);
+  clearTimeout(stopFallback); stopFallback = null;
+  streamBubble = null; reasonNode = null;
   renderUser(msg);
   resetMetrics();
   const be = document.querySelector('input[name=be]:checked').value;
@@ -281,10 +316,16 @@ async function send(msg) {
 // ---- 6. 事件绑定：发送/停止 / 预设任务 / 回车发送（Shift+Enter 换行）
 $("#send").onclick = () => {
   if (busy) {                                 // 运行中按钮变「■ 停止」
-    if (abortCtrl) abortCtrl.abort();
+    // 双保险：先优雅停止（服务端在检查点收尾，发 stopped/done，历史照常落盘）；
+    // 4 秒没等到 done 再断开连接兜底
     fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}) }).catch(() => {});
-    stop();
+      body: JSON.stringify({ session_id: curSession }) }).catch(() => {});
+    clearTimeout(stopFallback);
+    stopFallback = setTimeout(() => {
+      if (streamBubble) { streamBubble.classList.add("partial"); streamBubble = null; }
+      if (abortCtrl) { try { abortCtrl.abort(); } catch (e) {} }
+      busy = false; setButtons(false);
+    }, 4000);
     return;
   }
   const v = $("#q").value; $("#q").value = ""; send(v);

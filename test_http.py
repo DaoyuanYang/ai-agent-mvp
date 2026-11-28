@@ -204,6 +204,39 @@ class SseTest(HttpTestBase):
         self.assertIsNotNone(self.store.get(sess_id))
 
 
+class StopApiTest(HttpTestBase):
+    def test_stop_unknown_session_ok_false(self):
+        status, ctype, data = self.request("POST", "/api/stop",
+                                           {"session_id": "s_x_1_nope00"})
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", ctype)
+        self.assertFalse(json.loads(data)["ok"])
+
+    def test_stop_registered_session_sets_event(self):
+        import threading
+        sid = "s_test_000000_stop01"
+        ev = threading.Event()
+        with agent_mvp.ACTIVE_GUARD:
+            agent_mvp.ACTIVE_RUNS[sid] = ev
+        try:
+            status, _, data = self.request("POST", "/api/stop", {"session_id": sid})
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(data)["ok"])
+            self.assertTrue(ev.is_set())
+        finally:
+            with agent_mvp.ACTIVE_GUARD:
+                agent_mvp.ACTIVE_RUNS.pop(sid, None)
+
+    def test_chat_flow_registers_and_clears_active_run(self):
+        """跑一轮后 ACTIVE_RUNS 必须清干净（finally 弹出）。"""
+        with agent_mvp.ACTIVE_GUARD:
+            before = set(agent_mvp.ACTIVE_RUNS)
+        self.chat({"message": "触发一轮"})
+        with agent_mvp.ACTIVE_GUARD:
+            after = set(agent_mvp.ACTIVE_RUNS)
+        self.assertEqual(before, after)
+
+
 class SessionsApiTest(HttpTestBase):
     def _create(self, msg):
         _, _, data = self.chat({"message": msg})
