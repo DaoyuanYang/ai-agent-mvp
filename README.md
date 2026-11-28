@@ -12,7 +12,7 @@ command loop, no magic — while being presentable in a portfolio and usable for
 ## Quick start
 
 ```bash
-cd ~/Desktop/ai-agent-mvp
+git clone git@github.com:DaoyuanYang/ai-agent-mvp.git && cd ai-agent-mvp
 python3 agent_mvp.py          # → opens http://127.0.0.1:8899
 ```
 

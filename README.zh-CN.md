@@ -9,7 +9,7 @@
 ## 快速运行
 
 ```bash
-cd ~/Desktop/ai-agent-mvp
+git clone git@github.com:DaoyuanYang/ai-agent-mvp.git && cd ai-agent-mvp
 python3 agent_mvp.py          # → 自动打开 http://127.0.0.1:8899
 ```
 
