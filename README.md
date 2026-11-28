@@ -12,7 +12,7 @@ python3 agent_mvp.py          # → 自动打开 http://127.0.0.1:8899
 ```
 
 - 零 `pip install`（只用标准库 + 本机已装的 `requests`）
-- 无头最小验证：`python3 smoke_test.py`（跑预设任务并断言）、`python3 test_config.py`（配置兜底链，14 条断言，无网络）
+- 无头验证（零网络）：`python3 smoke_test.py`（离线脚本后端跑预设任务并断言）、全量单测 `python3 -m unittest discover -p "test_*.py" -v`（41 条，覆盖循环/沙箱/配置）
 - 命令行参数：`--port 9000` 换端口（8765 被本机另一个 Python 服务占用，故默认 8899）、`--no-open` 不自动开浏览器
 
 打开页面后点右下 **「▶ 预设任务」**：

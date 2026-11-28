@@ -5,20 +5,21 @@
 
 ## 一、复现验证（按顺序跑）
 
-### ① 无头 smoke（断言级，最快）
+### ① 无头 smoke（断言级，最快，零网络）
 
 ```bash
-python3 smoke_test.py
-# 期望：① 工具调用 ≥2 PASS ② 答案含 tcpdump/抓包 PASS ③ stats ④ 耗时
+python3 smoke_test.py          # 默认离线 ScriptedBackend，换机器/无 Ollama 也能跑
+python3 smoke_test.py --real   # 真后端：本机 Ollama 跑预设任务（约 1-3 分钟）
+# 期望：① 工具调用 ≥2 PASS ② 答案含 tcpdump/抓包 PASS ③ final 收尾 PASS
 ```
 
-直接 import `agent_mvp` 跑 `run_agent()`，**绕过 HTTP 与 UI**，只要 Ollama 在线即可。
+直接 import `agent_mvp` 跑 `run_agent()`，**绕过 HTTP 与 UI**；离线模式不依赖 Ollama。
 
-### ② 配置兜底链（断言级，无网络、不依赖 Ollama）
+### ② 全量单测（断言级，无网络、不依赖 Ollama）
 
 ```bash
-python3 test_config.py
-# 期望：14 tests OK —— 加载器健壮性（缺文件/坏 JSON/结构错）、三级优先级、key 链、key 不泄漏
+python3 -m unittest discover -p "test_*.py" -v
+# 期望：41 tests OK —— 配置兜底链(14) + agent 循环(7) + 沙箱工具(20)
 ```
 
 ### ③ curl 直连 SSE（协议级，看原始事件帧）
