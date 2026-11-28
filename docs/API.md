@@ -87,7 +87,7 @@
 | --- | --- | --- |
 | `step` | `type:"llm_call"`, `turn`, `model` | 第 N 轮开始调模型 |
 | `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 思考模型的推理片段 |
-| `step` | `type:"tool_call"`, `turn`, `name`, `args` | 模型要调工具（args 已解析成对象；JSON 解析失败则塞进 `{"_raw": …}`） |
+| `step` | `type:"tool_call"`, `turn`, `name`, `args` | 模型要调工具（args 已解析成对象；JSON 解析失败则为 `{"_invalid_json": true}` 且**不执行工具**） |
 | `step` | `type:"tool_result"`, `turn`, `name`, `text`（≤1200 字） | 工具返回（**全量结果进上下文**，时间线只显示截断版） |
 | `step` | `type:"note"`, `turn`, `text` | 提示（如「模型返回空内容，重试一次」） |
 | `final` | `text`, `stats{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}` | 最终答案 + 统计，顶栏指标由此填充 |
@@ -100,12 +100,13 @@
 
 | 位置 | 上限 | 常量 |
 | --- | --- | --- |
-| `reasoning` 步骤展示 | 800 字符 | 硬编码 `[:800]` |
-| `tool_result` 步骤展示 | 1200 字符 | 硬编码 `[:1200]`（上下文里仍是全量） |
+| `reasoning` 步骤展示 | 800 字符 | `MAX_REASONING_SHOW` |
+| `tool_result` 步骤展示 | 1200 字符 | `MAX_TOOL_RESULT_SHOW`（上下文里仍是全量） |
 | `read_file` 返回 | 8000 字符 | `MAX_TOOL_RESULT` |
 | `search_files` 命中 | 50 条 | `MAX_SEARCH_HITS` |
+| `write_file` 写入 | 200KB | `MAX_WRITE_BYTES` |
 
-## 浏览器端解析（`INDEX_HTML` JS 第 4 段）
+## 浏览器端解析（`static/app.js` 第 4 段）
 
 ```js
 const reader = resp.body.getReader(), dec = new TextDecoder(); let buf = "";

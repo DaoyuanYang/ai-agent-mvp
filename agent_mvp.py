@@ -55,6 +55,8 @@ MAX_REASONING_SHOW = 800        # 时间线上「模型思考片段」展示上�
 MAX_TOOL_RESULT_SHOW = 1200     # 时间线上 tool_result 展示上限（字符）
 MAX_LIST_ENTRIES = 200          # list_dir 单次返回上限（项）
 QUIET = os.environ.get("MVP_QUIET") == "1"   # 1 = 静默访问日志
+OUTPUT_DIRNAME = "output"     # 写沙箱：write_file 只允许写 <DATA_DIR>/output/
+MAX_WRITE_BYTES = 200_000     # write_file 单次写入上限（字节）
 
 OLLAMA = {
     "base_url": os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"),
@@ -67,7 +69,9 @@ SYSTEM_PROMPT = (
     "规则：\n"
     "1. 涉及本机文件的问题，必须先用工具查证（list_dir / read_file / search_files），不要凭记忆回答。\n"
     "2. 工具路径相对于工作区根目录，禁止使用 ../ 逃逸。\n"
-    "3. 最终答案用中文，先给结论，再给依据，简洁不啰嗦。"
+    "3. 最终答案用中文，先给结论，再给依据，简洁不啰嗦。\n"
+    "4. 写文件（write_file）仅限 output/ 目录，且仅在用户明确要求时使用；"
+    "工作区其余部分永远只读。"
 )
 
 TOOL_SPECS = [
@@ -112,11 +116,28 @@ TOOL_SPECS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "把文本写入工作区 output/ 目录下的文件（仅允许 output/，路径如 output/notes.md；"
+                           "默认不覆盖已存在文件，需覆盖时传 overwrite=true）",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "相对工作区根、必须位于 output/ 下的文件路径"},
+                    "content": {"type": "string", "description": "要写入的文本内容"},
+                    "overwrite": {"type": "boolean", "description": "目标已存在时是否覆盖，默认 false"},
+                },
+                "required": ["path", "content"],
+            },
+        },
+    },
 ]
 
 SKIP_DIRS = {".git", "node_modules", ".venv", "dist", "build", "__pycache__", ".next"}
 
-# 同目录 config.json：provider 模型快照（DSH 会话所用模型的非敏感参数），
+# 同目录 config.json：provider 示例配置（只存非敏感参数），
 # 作自定义 API 的兜底默认值；可用 MVP_CONFIG 指到别处（测试就靠它）
 CONFIG_PATH = Path(os.environ.get("MVP_CONFIG", Path(__file__).with_name("config.json")))
 
@@ -377,7 +398,48 @@ def tool_search(args):
     return "\n".join(hits)
 
 
-TOOL_FUNCS = {"list_dir": tool_list_dir, "read_file": tool_read_file, "search_files": tool_search}
+def _resolve_write(path: str) -> Path:
+    """写沙箱：先过读沙箱（_resolve），再强制落在 <DATA_DIR>/output/ 之内。
+
+    双层模型：DATA_DIR 其余部分对写工具永远只读（保护读语料不被篡改，
+    search/read 结果稳定）；写入只进 output/。目录不存在时由调用方 mkdir。
+    """
+    p = _resolve(path)
+    out_root = (DATA_DIR / OUTPUT_DIRNAME).resolve()
+    if p != out_root and out_root not in p.parents:
+        raise PermissionError("写入仅允许 %s 目录内：%s" % (out_root, path))
+    return p
+
+
+def tool_write_file(args):
+    """写文本文件：仅限 output/、默认防覆盖、单次 ≤ MAX_WRITE_BYTES、tmp+rename 原子写。
+
+    一切失败都返回错误字符串给模型（越界/已存在/超限/是目录），不抛出。
+    """
+    content = args.get("content")
+    if not isinstance(content, str):
+        return "错误：content 必须是字符串"
+    if len(content.encode("utf-8")) > MAX_WRITE_BYTES:
+        return "错误：内容超过 %d 字节上限，请拆分或精简" % MAX_WRITE_BYTES
+    p = _resolve_write(args.get("path", ""))
+    if p.is_dir():
+        return "错误：目标是目录 %s" % p
+    overwrite = bool(args.get("overwrite", False))
+    if p.exists() and not overwrite:
+        return "错误：文件已存在（如需覆盖传 overwrite=true）：%s" % p.name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp-write")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(p)                      # 原子替换，断电/异常不留半截文件
+    try:
+        rel = p.relative_to(DATA_DIR)
+    except ValueError:
+        rel = p
+    return "已写入 %s（%d 字符）" % (rel, len(content))
+
+
+TOOL_FUNCS = {"list_dir": tool_list_dir, "read_file": tool_read_file,
+              "search_files": tool_search, "write_file": tool_write_file}
 
 
 def call_tool(name, args):

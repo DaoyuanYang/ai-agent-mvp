@@ -5,17 +5,20 @@
 
 ## 一、加工具（三步）
 
-以加一个 `write_file`（限定输出目录）为例：
+> **`write_file` 已作为第 4 个工具实现**（`_resolve_write()` + `tool_write_file()`，
+> 写沙箱仅 `output/`，见 SECURITY.md §2）——它是下面三步法的现成样例，
+> 也是「写工具必须先设计安全模型」的参照。
 
-1. **写 JSON Schema**：`TOOL_SPECS`（`agent_mvp.py:66`）里加一条
+以再加一个新工具为例（如 `http_get`）：
+
+1. **写 JSON Schema**：`TOOL_SPECS`（`agent_mvp.py` 顶部）里加一条
    `{"type":"function","function":{name, description, parameters}}`。
-2. **写实现**：`def tool_write_file(args):` —— 路径参数**一律先过 `_resolve()`**，
-   返回字符串；失败也返回字符串给模型（`错误：…`），**别抛异常**（抛了会被 `call_tool`
-   兜住，但模型看到的信息更弱）。
-3. **注册**：加进 `TOOL_FUNCS`（`agent_mvp.py:372`）字典；可选：`smoke_test.py` 加一条断言。
+2. **写实现**：`def tool_xxx(args):` —— 路径参数**一律先过 `_resolve()`**
+   （写操作再过 `_resolve_write()`），返回字符串；失败也返回字符串给模型（`错误：…`），
+   **别抛异常**（抛了会被 `call_tool` 兜住，但模型看到的信息更弱）。
+3. **注册**：加进 `TOOL_FUNCS` 字典；可选：`test_tools.py` / `smoke_test.py` 加断言。
 
-注意：`SYSTEM_PROMPT`（`agent_mvp.py:58`）里列了工具清单，加工具后记得同步那句
-「必须先用工具查证（list_dir / read_file / search_files）」。
+注意：`SYSTEM_PROMPT`（`agent_mvp.py` 顶部）里列了工具清单与规则，加工具后记得同步。
 
 ## 二、加后端
 
