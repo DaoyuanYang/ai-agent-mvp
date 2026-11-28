@@ -73,10 +73,19 @@ function resetMetrics() {
 function renderUser(text) { add('<div class="msg user">' + esc(text) + '</div>'); }
 
 function renderStep(d) {
-  if (d.type === "llm_call") add('<div class="step">⚙ 第 <span class="t">' + d.turn +
-    '</span> 轮 · 调用模型 <span class="t">' + esc(d.model) + '</span></div>');
-  else if (d.type === "reasoning") add('<div class="step">🧠 <details><summary>模型思考片段</summary>' +
-    esc(d.text) + '</details></div>');
+  if (d.type === "llm_call") {
+    reasonNode = null;                 // 新一轮开始：上一轮的实时思考块已定格，本轮另起
+    add('<div class="step">⚙ 第 <span class="t">' + d.turn +
+      '</span> 轮 · 调用模型 <span class="t">' + esc(d.model) + '</span></div>');
+  } else if (d.type === "reasoning") {
+    if (reasonNode) return;            // 流式已实时渲染过本段思考，不重复堆一块
+    const node = el('<div class="step">🧠 <details><summary>模型思考片段</summary>' +
+      esc(d.text) + '</details></div>');
+    // 流式答案气泡可能已存在：插到它前面，别把思考排到答案底下
+    if (streamBubble) $("#timeline").insertBefore(node, streamBubble);
+    else $("#timeline").appendChild(node);
+    scroll();
+  }
   else if (d.type === "tool_call") add('<div class="step tool">' +
     (d.turn === "…" ? "🔧 工具 " : "🔧 第 " + d.turn + " 轮 · 工具 ") +
     '<span class="t">' + esc(d.name) + '</span><pre>' + esc(JSON.stringify(d.args, null, 2)) + '</pre></div>');
@@ -219,7 +228,9 @@ function handle(ev, d) {
       if (!reasonNode) {
         reasonNode = el('<div class="step">🧠 <details open><summary>模型思考中…</summary>' +
           '<span class="rtext"></span></details></div>');
-        $("#timeline").appendChild(reasonNode); scroll();
+        if (streamBubble) $("#timeline").insertBefore(reasonNode, streamBubble);
+        else $("#timeline").appendChild(reasonNode);
+        scroll();
       }
       reasonNode.querySelector(".rtext").textContent += d.text;
     } else {

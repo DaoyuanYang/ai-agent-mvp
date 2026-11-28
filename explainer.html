@@ -81,15 +81,15 @@ a{color:var(--accent)}
   <h1>AI Agent 到底是什么 —— 原理图解</h1>
   <p class="sub">
     <span class="tag">单文件 · 零依赖 · 断网可开</span>
-    <span class="tag">配合 ai-agent-mvp（769 行 Python）食用</span>
-    本页用 6 张图讲清一个真实 agent 的全部原理：循环、工具、沙箱、SSE、配置兜底、安全边界。
+    <span class="tag">配合 ai-agent-mvp（1116 行 Python + static/ UI）食用</span>
+    本页用 6 张图讲清一个真实 agent 的全部原理：循环、流式、会话、工具沙箱、SSE、配置兜底、安全边界。
   </p>
 
   <div class="callout ok">
     <strong>一句话结论：</strong>agent 不是魔法，也不是框架——它就是一个
     <strong>「LLM 决定下一步 + 工具执行 + 结果回填」的状态机</strong>。
-    本仓库把它裸写出来：<code>agent_mvp.py</code> 769 行，零框架，看完整个原理就是看完一个
-    <code>for</code> 循环加三个只读工具。
+    本仓库把它裸写出来：<code>agent_mvp.py</code> 1116 行（+ <code>static/</code> 两个前端文件），
+    零框架，看完整个原理就是看完一个 <code>for</code> 循环加四个沙箱工具（3 读 1 写）。
   </div>
 
   <nav class="toc">
@@ -114,10 +114,10 @@ a{color:var(--accent)}
   <p>把整张图分成四层来看，每层只干一件事：</p>
   <table>
     <tr><th>层</th><th>是谁</th><th>只负责</th></tr>
-    <tr><td>呈现层</td><td>浏览器 <code>INDEX_HTML</code>（agent_mvp.py:461）</td><td>填表单、按帧渲染时间线、显示顶栏指标</td></tr>
-    <tr><td>服务层</td><td><code>Handler</code>（agent_mvp.py:632）三个路由</td><td>接 POST、先校验后开流、逐帧 <code>flush</code></td></tr>
-    <tr><td>决策层</td><td><code>run_agent()</code>（agent_mvp.py:392）</td><td>那个 for 循环：问模型 → 跑工具 → 回填 → 再问</td></tr>
-    <tr><td>执行层</td><td><code>TOOL_FUNCS</code> + <code>Backend.chat()</code></td><td>本机沙箱内读文件 / 出网调模型</td></tr>
+    <tr><td>呈现层</td><td>浏览器 <code>static/</code> UI（index.html 130 行 + app.js 336 行）</td><td>填表单、按帧渲染时间线、会话侧栏与回放、显示顶栏指标</td></tr>
+    <tr><td>服务层</td><td><code>Handler</code>（agent_mvp.py:850）路由 + SSE</td><td>进门双门校验、接 POST、逐帧 <code>flush</code>、会话 REST</td></tr>
+    <tr><td>决策层</td><td><code>run_agent()</code>（agent_mvp.py:688）</td><td>那个 for 循环：查停止 → 问模型 → 跑工具 → 回填 → 再问</td></tr>
+    <tr><td>执行层</td><td><code>TOOL_FUNCS</code> + <code>chat()/stream_chat()</code></td><td>本机沙箱内读/写文件 · 出网调模型（token 级流式）</td></tr>
   </table>
 
   <div class="svgwrap">
@@ -132,34 +132,34 @@ a{color:var(--accent)}
     <!-- 列1：浏览器 -->
     <rect class="node" x="16" y="40" width="200" height="120" rx="9"/>
     <text class="t" x="116" y="66">浏览器 UI</text>
-    <text class="ts" x="116" y="88">INDEX_HTML 461</text>
-    <text class="ts" x="116" y="110">时间线 / 后端表单</text>
+    <text class="ts" x="116" y="88">static/ index.html + app.js</text>
+    <text class="ts" x="116" y="110">时间线 / 会话侧栏 / 后端表单</text>
     <text class="ts" x="116" y="132">key 只在内存 apiKeyMem</text>
 
     <rect class="node" x="16" y="230" width="200" height="130" rx="9"/>
-    <text class="t" x="116" y="258">3 个只读工具</text>
-    <text class="ts" x="116" y="280">TOOL_FUNCS 372</text>
+    <text class="t" x="116" y="258">4 个沙箱工具</text>
+    <text class="ts" x="116" y="280">TOOL_FUNCS 553</text>
     <text class="ts" x="116" y="304">list_dir · read_file</text>
-    <text class="ts" x="116" y="326">search_files</text>
+    <text class="ts" x="116" y="326">search_files · write_file</text>
     <text class="ts" x="116" y="348">call_tool() 统一分发</text>
 
     <rect class="node n-acc" x="16" y="395" width="200" height="60" rx="9"/>
     <text class="t" x="116" y="421">DATA_DIR 沙箱根</text>
-    <text class="ts" x="116" y="443">MVP_DATA_DIR（路径必须落其内）</text>
+    <text class="ts" x="116" y="443">读 = 全工作区 · 写 = 仅 output/</text>
 
     <!-- 列2：服务端 -->
     <rect class="node" x="330" y="40" width="250" height="120" rx="9"/>
     <text class="t" x="455" y="66">HTTP 服务</text>
-    <text class="ts" x="455" y="88">Handler 632</text>
-    <text class="ts" x="455" y="110">do_GET 663 · do_POST 684</text>
+    <text class="ts" x="455" y="88">Handler 850</text>
+    <text class="ts" x="455" y="110">do_GET 899 · do_POST 965</text>
     <text class="ts" x="455" y="132">127.0.0.1:8899（只绑回环）</text>
 
     <rect class="node n-acc" x="330" y="230" width="250" height="130" rx="9"/>
-    <text class="t" x="455" y="258">run_agent() 392</text>
+    <text class="t" x="455" y="258">run_agent() 688</text>
     <text class="ts" x="455" y="282">循环 ≤10 轮（MAX_TURNS）</text>
-    <text class="ts" x="455" y="306">每步 emit(step/final/error)</text>
+    <text class="ts" x="455" y="306">emit(step/token/final/stopped)</text>
     <text class="ts" x="455" y="330">工具结果回填 messages</text>
-    <text class="ts" x="455" y="352">空内容重试 1 次（443）</text>
+    <text class="ts" x="455" y="352">空内容重试 1 次（819）</text>
 
     <!-- 列3：后端 -->
     <rect class="node" x="640" y="40" width="146" height="110" rx="9"/>
@@ -175,10 +175,10 @@ a{color:var(--accent)}
     <text class="ts" x="871" y="136">+ model 三参数</text>
 
     <rect class="node" x="640" y="230" width="304" height="130" rx="9"/>
-    <text class="t" x="792" y="258">Backend.chat() 255</text>
+    <text class="t" x="792" y="258">chat() 217 · stream_chat() 268</text>
     <text class="ts" x="792" y="282">全项目唯一的 LLM 出口</text>
     <text class="ts" x="792" y="306">OpenAICompatBackend（通吃 /v1 协议）</text>
-    <text class="ts" x="792" y="330">normalize_base_url / normalize_tool_calls</text>
+    <text class="ts" x="792" y="330">流式逐 chunk token / 失败回退整段</text>
     <text class="ts" x="792" y="352">失败一律抛 LLMError</text>
 
     <rect class="node n-warn" x="640" y="395" width="304" height="60" rx="9"/>
@@ -196,7 +196,7 @@ a{color:var(--accent)}
     <text class="tl" x="463" y="198">③ 开流跑循环</text>
 
     <line class="edge flow" x1="580" y1="295" x2="634" y2="295" marker-end="url(#a1)"/>
-    <text class="ts" x="607" y="283">④ chat()</text>
+    <text class="ts" x="607" y="283">④ chat()/stream()</text>
 
     <polyline class="edge" points="700,230 700,156" marker-end="url(#a1)" fill="none"/>
     <text class="tl" x="708" y="200">⑤ HTTP</text>
@@ -222,14 +222,15 @@ a{color:var(--accent)}
 
   <div class="callout">
     注意图里<strong>没有 LangChain、没有向量库、没有插件系统</strong>。
-    agent 的全部能力 = 一个 for 循环 + 三个工具 + 一份 system prompt（agent_mvp.py:58）。
+    agent 的全部能力 = 一个 for 循环 + 四个工具 + 一份 system prompt（agent_mvp.py:78）；
+    会话持久化与 token 流式只是挂在循环两侧的旁路（<code>on_persist</code> 回调、<code>stream_chat</code> 生成器）。
   </div>
 </section>
 
 <!-- ============================ 2 ============================ -->
 <section id="s2">
   <h2><span class="no">02</span>核心：agent 循环状态机</h2>
-  <p class="lead">整个项目最值钱的 40 行。<code>run_agent()</code>（agent_mvp.py:392）里没有任何「智能」，只有分支。</p>
+  <p class="lead">整个项目最值钱的一段。<code>run_agent()</code>（agent_mvp.py:688）里没有任何「智能」，只有分支。</p>
 
   <div class="svgwrap">
   <svg viewBox="0 0 960 560" role="img" aria-label="agent 循环状态机">
@@ -243,15 +244,15 @@ a{color:var(--accent)}
     <!-- 主链 -->
     <rect class="node" x="40" y="40" width="170" height="70" rx="9"/>
     <text class="t" x="125" y="70">进入 run_agent</text>
-    <text class="ts" x="125" y="92">system + user 两条消息</text>
+    <text class="ts" x="125" y="92">system + 近 40 条历史 + user</text>
 
     <rect class="node" x="260" y="40" width="180" height="70" rx="9"/>
     <text class="t" x="350" y="70">emit llm_call</text>
     <text class="ts" x="350" y="92">第 N 轮开始</text>
 
     <rect class="node" x="500" y="40" width="200" height="70" rx="9"/>
-    <text class="t" x="600" y="70">backend.chat()</text>
-    <text class="ts" x="600" y="92">带 TOOL_SPECS 66 问模型</text>
+    <text class="t" x="600" y="70">call_llm()</text>
+    <text class="ts" x="600" y="92">TOOL_SPECS 88 · 流式/整段</text>
 
     <rect class="node n-acc" x="760" y="35" width="170" height="80" rx="9"/>
     <text class="t" x="845" y="68">有 tool_calls？</text>
@@ -287,8 +288,23 @@ a{color:var(--accent)}
     <text class="t" x="840" y="490">达到最大轮数 10</text>
     <text class="ts" x="840" y="512">emit error(带 stats)</text>
 
+    <!-- 停止检查点（每轮开始前 + 每 chunk 后） -->
+    <rect class="node n-warn" x="35" y="190" width="180" height="70" rx="9"/>
+    <text class="t" x="125" y="220">stop_event 置位？</text>
+    <text class="ts" x="125" y="242">每轮开始前 · 每 chunk 后</text>
+
+    <rect class="node n-bad" x="35" y="320" width="180" height="70" rx="9"/>
+    <text class="t" x="125" y="350">emit stopped → return</text>
+    <text class="ts" x="125" y="372">半截 content 不进历史</text>
+
     <!-- 边 -->
-    <line class="edge" x1="210" y1="75" x2="254" y2="75" marker-end="url(#a2)"/>
+    <line class="edge" x1="125" y1="110" x2="125" y2="184" marker-end="url(#a2)"/>
+    <line class="edge" x1="125" y1="260" x2="125" y2="314" marker-end="url(#a2)"/>
+    <text class="tl" x="133" y="296">是</text>
+    <polyline class="edge" points="215,225 240,225 240,75 254,75"
+              marker-end="url(#a2)" fill="none"/>
+    <text class="ts" x="252" y="170">否 → 继续</text>
+
     <line class="edge" x1="440" y1="75" x2="494" y2="75" marker-end="url(#a2)"/>
     <line class="edge flow" x1="700" y1="75" x2="754" y2="75" marker-end="url(#a2)"/>
 
@@ -322,29 +338,34 @@ a{color:var(--accent)}
     <text class="tl" x="478" y="470">轮数用尽（&gt;10 轮）</text>
   </svg>
   </div>
-  <p class="cap">图 2 · agent 状态机：三个成功/失败出口，两条回边（工具回填、空内容重试）</p>
+  <p class="cap">图 2 · agent 状态机：出口 final / error / stopped，回边三条（工具回填、空内容重试、停止检查点）</p>
 
-  <p>三个刻意的分支设计：</p>
+  <p>四个刻意的分支设计：</p>
   <table>
     <tr><th>分支</th><th>为什么这么设计</th></tr>
-    <tr><td><strong>空内容重试 1 次</strong>（agent_mvp.py:443）</td>
+    <tr><td><strong>停止只在检查点生效</strong>（agent_mvp.py:750/759，<code>stop_event</code>）</td>
+        <td>每轮开始前 + 每个流 chunk 后查一次；不杀线程，半截 content 不进历史——<code>stopped</code> 与 <code>error</code> 语义分离，顶栏都能填 stats。</td></tr>
+    <tr><td><strong>空内容重试 1 次</strong>（agent_mvp.py:819）</td>
         <td>模型偶发「既不调工具也不说话」会让整个任务失败；先发 <code>note</code> 提示再重试一次，连续两次才报错。</td></tr>
     <tr><td><strong>工具失败转字符串</strong></td>
-        <td>路径越界、未知工具、内部异常全部变成中文字符串回给模型——模型看到错误可以换参数重试，而不是杀死循环。</td></tr>
-    <tr><td><strong>stats 在 final 和 error 都带</strong></td>
-        <td>失败了顶栏也要显示「跑了几轮、用了多少 token」，否则排障时什么都看不到。</td></tr>
+        <td>路径越界、未知工具、内部异常全部变成中文字符串回给模型——模型看到错误可以换参数重试，而不是杀死循环；坏 JSON 参数不执行工具，回「请修正参数后重试」。</td></tr>
+    <tr><td><strong>stats 在 final / error / stopped 都带</strong></td>
+        <td>失败了、停了，顶栏也要显示「跑了几轮、用了多少 token」，否则排障时什么都看不到。</td></tr>
   </table>
 
-  <p>核心循环的真实代码（<code>agent_mvp.py:403</code> 起，节选）：</p>
+  <p>核心循环的真实代码（<code>agent_mvp.py:750</code> 起，节选）：</p>
 <pre><code><span class="c-key">for</span> turn <span class="c-key">in</span> range(1, MAX_TURNS + 1):          <span class="c-com"># ① 最多 10 轮</span>
-    emit(<span class="c-str">"step"</span>, {<span class="c-str">"type"</span>: <span class="c-str">"llm_call"</span>, <span class="c-str">"turn"</span>: turn, <span class="c-str">"model"</span>: backend.model})
-    resp = backend.chat(messages, TOOL_SPECS)    <span class="c-com"># ② 带着工具清单问 LLM</span>
+    <span class="c-key">if</span> stopped():                               <span class="c-com"># 检查点：每轮开始前查 stop_event</span>
+        emit(<span class="c-str">"stopped"</span>, {<span class="c-str">"stats"</span>: ...}); <span class="c-key">return</span>
+    emit(<span class="c-str">"step"</span>, {<span class="c-str">"type"</span>: <span class="c-str">"llm_call"</span>, <span class="c-str">"turn"</span>: turn, ...})
+    resp, was_stopped = call_llm()             <span class="c-com"># ② stream_chat 流式（token×N）或 chat 整段</span>
+    <span class="c-key">if</span> was_stopped: emit(<span class="c-str">"stopped"</span>, ...); <span class="c-key">return</span>  <span class="c-com"># chunk 间检查点，半截不落盘</span>
     <span class="c-key">if</span> resp[<span class="c-str">"tool_calls"</span>]:                      <span class="c-com"># ③ 它要调工具</span>
         messages.append({<span class="c-str">"role"</span>: <span class="c-str">"assistant"</span>, <span class="c-str">"tool_calls"</span>: resp[<span class="c-str">"tool_calls"</span>], ...})
         <span class="c-key">for</span> tc <span class="c-key">in</span> resp[<span class="c-str">"tool_calls"</span>]:
             result = call_tool(name, args)        <span class="c-com"># ④ 本机沙箱内执行</span>
             messages.append({<span class="c-str">"role"</span>: <span class="c-str">"tool"</span>, <span class="c-str">"content"</span>: result, ...})
-        <span class="c-key">continue</span>                                 <span class="c-com"># ⑤ 结果塞回对话，回到 ②</span>
+        <span class="c-key">continue</span>                                 <span class="c-com"># ⑤ 结果塞回对话，回到 ①</span>
     <span class="c-key">if</span> <span class="c-key">not</span> (resp[<span class="c-str">"content"</span>] <span class="c-key">or</span> <span class="c-str">""</span>).strip():   <span class="c-com"># 空内容 → 重试 1 次</span>
         ...
     emit(<span class="c-str">"final"</span>, {<span class="c-str">"text"</span>: resp[<span class="c-str">"content"</span>], <span class="c-str">"stats"</span>: dict(stats)})   <span class="c-com"># 不调工具 = 答案</span>
@@ -370,40 +391,40 @@ a{color:var(--accent)}
     </defs>
 
     <rect class="lane" x="40" y="40" width="410" height="44" rx="8"/>
-    <text class="t" x="245" y="68">浏览器（INDEX_HTML 461）</text>
+    <text class="t" x="245" y="68">浏览器（static/ index.html + app.js）</text>
     <rect class="lane" x="510" y="40" width="410" height="44" rx="8"/>
     <text class="t" x="715" y="68">服务端 127.0.0.1:8899</text>
 
     <rect class="node" x="40" y="110" width="410" height="96" rx="9"/>
-    <text class="t" x="245" y="142">① send() 组包 POST</text>
-    <text class="ts" x="245" y="166">{message, backend}，backend 只带类型 + 表单三格</text>
-    <text class="ts" x="245" y="188">key 只在内存 apiKeyMem（596）</text>
+    <text class="t" x="245" y="142">① send() 组包 POST（app.js:268）</text>
+    <text class="ts" x="245" y="166">{message, session_id, backend}，key 只在内存 apiKeyMem</text>
+    <text class="ts" x="245" y="188">会话 id 缺省则由服务端新建</text>
 
     <rect class="node n-warn" x="510" y="110" width="410" height="96" rx="9"/>
-    <text class="t" x="715" y="142">② do_POST 进门前校验（684）</text>
-    <text class="ts" x="715" y="166">消息为空 / body 不是 JSON / build_backend 失败</text>
-    <text class="ts" x="715" y="188">→ 400 application/json（此时还没开流）</text>
+    <text class="t" x="715" y="142">② do_POST 进门双门 + 校验（965）</text>
+    <text class="ts" x="715" y="166">415 非 JSON Content-Type · 403 Origin 白名单（946）</text>
+    <text class="ts" x="715" y="188">400 消息为空 / body 不是 JSON / build_backend 失败（未开流）</text>
 
     <rect class="node" x="510" y="246" width="410" height="96" rx="9"/>
     <text class="t" x="715" y="278">③ 开流：200 text/event-stream</text>
-    <text class="ts" x="715" y="302">Cache-Control: no-cache · Connection: close</text>
-    <text class="ts" x="715" y="324">定义 emit(event, data) 逐帧写 + flush（715）</text>
+    <text class="ts" x="715" y="302">首帧 session{id, title} 回传会话 id（1033）</text>
+    <text class="ts" x="715" y="324">定义 emit(event, data) 逐帧写 + flush（1023）</text>
 
     <rect class="node n-acc" x="510" y="382" width="410" height="110" rx="9"/>
-    <text class="t" x="715" y="414">④ run_agent 逐步 emit（392）</text>
-    <text class="ts" x="715" y="438">llm_call → reasoning → tool_call → tool_result …</text>
-    <text class="ts" x="715" y="460">最终 emit final（带 stats）或 error（带 stats）</text>
-    <text class="ts" x="715" y="482">失败路径 BrokenPipe 直接静默返回</text>
+    <text class="t" x="715" y="414">④ run_agent 逐步 emit（688）</text>
+    <text class="ts" x="715" y="438">token×N（content/reasoning 逐 chunk 长出）</text>
+    <text class="ts" x="715" y="460">step{llm_call/tool_call/tool_result} · final / error / stopped（带 stats）</text>
+    <text class="ts" x="715" y="482">每条消息经 on_persist 原子落盘 · BrokenPipe 静默返回</text>
 
     <rect class="node" x="510" y="522" width="410" height="96" rx="9"/>
     <text class="t" x="715" y="554">⑤ finally 必发 done</text>
-    <text class="ts" x="715" y="578">浏览器据此解锁发送按钮</text>
-    <text class="ts" x="715" y="600">HTTP/1.0 靠连接关闭定界（637）</text>
+    <text class="ts" x="715" y="578">浏览器据此解锁发送按钮 + 刷新侧栏</text>
+    <text class="ts" x="715" y="600">HTTP/1.0 靠连接关闭定界（855）</text>
 
     <rect class="node n-ok" x="40" y="522" width="410" height="96" rx="9"/>
     <text class="t" x="245" y="554">⑥ 切帧 → 渲染时间线</text>
     <text class="ts" x="245" y="578">按 \n\n 切帧 → 剥 "data: " → JSON.parse</text>
-    <text class="ts" x="245" y="600">handle() 576 分发，内容先过 esc() 567</text>
+    <text class="ts" x="245" y="600">handle() 210 分发，内容先过 esc() 59</text>
 
     <line class="edge flow" x1="450" y1="158" x2="504" y2="158" marker-end="url(#a3)"/>
     <line class="edge" x1="715" y1="206" x2="715" y2="240" marker-end="url(#a3)"/>
@@ -412,12 +433,12 @@ a{color:var(--accent)}
     <line class="edge flow" x1="510" y1="570" x2="456" y2="570" marker-end="url(#a3)"/>
   </svg>
   </div>
-  <p class="cap">图 3 · 泳道图：② 是唯一的「提前下车口」，③④⑤ 期间 SSE 帧持续回流到 ⑥</p>
+  <p class="cap">图 3 · 泳道图：② 是唯一的「提前下车口」（400/415/403），③④⑤ 期间 SSE 帧持续回流到 ⑥</p>
 
   <div class="callout warn">
-    <strong>两段式错误是刻意设计：</strong>「缺 key」这类<strong>进门前就能发现</strong>的错误，
-    走普通 400 JSON（浏览器弹红色气泡）；只有真正开跑才切成事件流。
-    浏览器靠响应的 <code>content-type</code> 判断走哪条渲染分支——
+    <strong>两段式错误是刻意设计：</strong>「缺 key」「Content-Type 不对（415）」「Origin 不在白名单（403）」这类
+    <strong>进门前就能发现</strong>的错误，走普通 JSON 状态码（浏览器弹红色气泡）；
+    只有真正开跑才切成事件流。浏览器靠响应的 <code>content-type</code> 判断走哪条渲染分支——
     既避免了「先开流再报错」的半截时间线，也让 curl 排障时一眼看到错误原因。
   </div>
 </section>
@@ -432,10 +453,10 @@ a{color:var(--accent)}
     <rect class="node" x="40" y="70" width="880" height="64" rx="8"/>
     <text x="60" y="108" fill="#a5d6ff"
           style="font-family:ui-monospace,Menlo,monospace;font-size:13.5px">
-      data: {"event":"step","data":{"type":"tool_call","turn":1,"name":"read_file"}}</text>
+      data: {"event": "token", "data": {"kind": "content", "text": "tcp"}}</text>
     <text x="60" y="130" fill="#8b949e"
           style="font-family:ui-monospace,Menlo,monospace;font-size:13.5px">
-      （后面跟 \n\n，帧结束）</text>
+      （后面跟 \n\n，帧结束；json.dumps 默认带空格）</text>
 
     <line class="edge-d" x1="86" y1="66" x2="86" y2="52" marker-end="url(#a4)"/>
     <text class="tl" x="94" y="50">① 固定前缀 "data: "（SSE 规范要求）</text>
@@ -454,21 +475,26 @@ a{color:var(--accent)}
   </div>
   <p class="cap">图 4 · 一帧 = <code>data: &lt;json&gt;\n\n</code>，服务端写完立刻 flush，所以页面「逐步长出」</p>
 
-  <p>一次典型成功流的帧序（实测 12 个 step）：</p>
-<pre><code>step{llm_call} → step{reasoning} → step{tool_call} → step{tool_result}   ← 3 轮 ×4
-  → final{text, stats:{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}}
-  → done{}</code></pre>
+  <p>一次典型成功流的帧序（流式，实测）：</p>
+<pre><code>session{id, title} → step{llm_call} → token×N（content/reasoning 逐 chunk 长出）
+  → step{tool_call} → step{tool_result}                                  ← 每轮工具
+  → …（多轮）… → final{text, stats:{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}}
+  → done{}                                                                ← finally 必发
+（用户中途点停止：… → stopped{stats} → done{}，半截 content 不落盘）</code></pre>
 
   <table>
     <tr><th>event</th><th>data 关键字段</th><th>含义</th></tr>
+    <tr><td><code>session</code></td><td>id · title · created</td><td><strong>首帧</strong>回传会话 id，浏览器存 <code>mvp_last_session</code></td></tr>
     <tr><td><code>step</code></td><td><code>type:"llm_call"</code> · turn · model</td><td>第 N 轮开始调模型</td></tr>
-    <tr><td><code>step</code></td><td><code>type:"reasoning"</code> · text（≤800 字）</td><td>思考模型的推理片段</td></tr>
-    <tr><td><code>step</code></td><td><code>type:"tool_call"</code> · name · args</td><td>模型要调工具（args 解析失败塞 <code>{"_raw":…}</code>）</td></tr>
+    <tr><td><code>token</code></td><td><code>kind:"content"</code> / <code>"reasoning"</code> · text</td><td><strong>流式增量</strong>：逐 chunk 长出（<code>MVP_STREAM=0</code> 时没有此帧）</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"reasoning"</code> · text（≤800 字）</td><td>非流式路径的整段推理片段</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"tool_call"</code> · name · args</td><td>模型要调工具（参数坏了塞 <code>{"_invalid_json": true}</code>，不执行）</td></tr>
     <tr><td><code>step</code></td><td><code>type:"tool_result"</code> · text（≤1200 字）</td><td>工具返回：<strong>全量进上下文</strong>，时间线只显示截断版</td></tr>
     <tr><td><code>step</code></td><td><code>type:"note"</code> · text</td><td>提示（如「空内容重试一次」）</td></tr>
-    <tr><td><code>final</code></td><td>text · stats</td><td>最终答案 + 统计，顶栏指标由此填充</td></tr>
+    <tr><td><code>final</code></td><td>text · stats</td><td>最终答案 + 统计（流式下仍发全文，前端幂等覆盖），顶栏指标由此填充</td></tr>
+    <tr><td><code>stopped</code></td><td>stats</td><td>用户按停止、检查点生效：半截内容不进历史，气泡标「已停止」</td></tr>
     <tr><td><code>error</code></td><td>message · stats?</td><td>LLM 错误 / 连续空内容 / 达到最大轮数</td></tr>
-    <tr><td><code>done</code></td><td><code>{}</code></td><td>流结束（<code>finally</code> 必发），浏览器据此解锁按钮</td></tr>
+    <tr><td><code>done</code></td><td><code>{}</code></td><td>流结束（<code>finally</code> 必发），浏览器据此解锁按钮 + 刷新侧栏</td></tr>
   </table>
 
   <p class="cap" style="text-align:left">关键认知：<strong>模型的思考、工具的参数、工具的结果，都是「可观测性」而不是装饰</strong>——
@@ -553,14 +579,14 @@ a{color:var(--accent)}
     <text class="ts" x="905" y="158">取到即停</text>
   </svg>
   </div>
-  <p class="cap">图 5 · 三级兜底（build_backend，agent_mvp.py:255）：UI &gt; 环境变量 &gt; config.json</p>
+  <p class="cap">图 5 · 三级兜底（build_backend，agent_mvp.py:396）：UI &gt; 环境变量 &gt; config.json</p>
 
   <div class="grid2">
     <div>
       <p><strong>config.json 是什么？</strong></p>
       <p>本机所用模型的<strong>非敏感参数快照</strong>：provider、baseURL、模型 id、以及
       <strong>key 该从哪个环境变量取</strong>（<code>apiKeyEnv: "DEMO_API_KEY"</code>，
-      存的是<strong>变量名不是值</strong>）。加载逻辑见 <code>load_local_config()</code>（agent_mvp.py:117）。</p>
+      存的是<strong>变量名不是值</strong>）。加载逻辑见 <code>load_local_config()</code>（agent_mvp.py:156）。</p>
       <p>它是<strong>可选增强</strong>：文件缺失 / JSON 损坏 / 结构不对，一律降级成
       <code>loaded:false + error</code>，绝不抛异常、绝不影响启动。</p>
     </div>
@@ -570,7 +596,8 @@ a{color:var(--accent)}
         <li>浏览器：只在内存 <code>apiKeyMem</code>，<strong>localStorage 永不记 key</strong></li>
         <li>网络：只出现在<strong>那一次</strong> POST 请求体里</li>
         <li>服务端：不落盘、不写数据库</li>
-        <li>服务端：<code>log_message</code> 整体关掉（agent_mvp.py:639），<strong>不打任何访问日志</strong></li>
+        <li>服务端：<code>log_message</code> 关闭（857），<code>log_request</code> 只记
+            <code>IP "METHOD path" 状态 字节 耗时</code>（871）——<strong>不记 body / headers</strong></li>
         <li>config.json：只存环境变量<strong>名</strong></li>
         <li>/api/health 与启动打印：只回/只印变量名</li>
       </ol>
@@ -581,10 +608,10 @@ a{color:var(--accent)}
 <!-- ============================ 6 ============================ -->
 <section id="s6">
   <h2><span class="no">06</span>安全：路径沙箱与资源上限</h2>
-  <p class="lead">模型能「操作你的电脑」听起来很吓人——前提是它<strong>只能读、只能在指定目录里读</strong>。</p>
+  <p class="lead">模型能「操作你的电脑」听起来很吓人——前提是它<strong>读只能在工作区内、写只能落在 <code>output/</code></strong>。</p>
 
   <div class="svgwrap">
-  <svg viewBox="0 0 960 340" role="img" aria-label="路径沙箱 _resolve 流程">
+  <svg viewBox="0 0 960 420" role="img" aria-label="路径沙箱 _resolve 流程">
     <defs>
       <marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
         <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
@@ -623,9 +650,40 @@ a{color:var(--accent)}
     <polyline class="edge" points="755,175 772,175 772,250 784,250" marker-end="url(#a6)" fill="none"/>
     <text class="ts" x="812" y="47">✓</text>
     <text class="ts" x="812" y="207">✗</text>
+
+    <!-- 写路径：读检查通过后，写工具再过一道写检查 -->
+    <text class="tl" x="30" y="322">写工具（write_file）：读检查通过后，再过一道写检查——</text>
+
+    <rect class="node" x="30" y="335" width="150" height="64" rx="9"/>
+    <text class="t" x="105" y="360">tool_write_file</text>
+    <text class="ts" x="105" y="382">agent_mvp.py:526</text>
+
+    <rect class="node n-acc" x="200" y="335" width="210" height="64" rx="9"/>
+    <text class="t" x="305" y="360">_resolve_write()</text>
+    <text class="ts" x="305" y="382">先读检查，再锁 output/（513）</text>
+
+    <rect class="node" x="440" y="335" width="170" height="64" rx="9"/>
+    <text class="t" x="525" y="360">在 output/ 内？</text>
+    <text class="ts" x="525" y="382">&lt;DATA_DIR&gt;/output/ 之下</text>
+
+    <rect class="node n-ok" x="640" y="335" width="150" height="64" rx="9"/>
+    <text class="t" x="715" y="360">允许写</text>
+    <text class="ts" x="715" y="382">防覆盖 · ≤200KB · 原子写</text>
+
+    <rect class="node n-bad" x="820" y="335" width="110" height="64" rx="9"/>
+    <text class="t" x="875" y="360">拒</text>
+    <text class="ts" x="875" y="382">output 外只读</text>
+
+    <line class="edge" x1="180" y1="367" x2="194" y2="367" marker-end="url(#a6)"/>
+    <line class="edge" x1="410" y1="367" x2="434" y2="367" marker-end="url(#a6)"/>
+    <line class="edge flow" x1="610" y1="367" x2="634" y2="367" marker-end="url(#a6)"/>
+    <text class="ts" x="622" y="358">是</text>
+    <polyline class="edge" points="525,335 525,318 875,318 875,329"
+              marker-end="url(#a6)" fill="none"/>
+    <text class="ts" x="883" y="312">否</text>
   </svg>
   </div>
-  <p class="cap">图 6 · <code>_resolve()</code>（agent_mvp.py:287）：<strong>先 resolve 再比对</strong>——顺序反了就会被 <code>../../</code> 绕过</p>
+  <p class="cap">图 6 · 读 <code>_resolve()</code>（agent_mvp.py:428）<strong>先 resolve 再比对</strong>——顺序反了就会被 <code>../../</code> 绕过；写 <code>_resolve_write()</code>（513）在读检查之上再锁 <code>output/</code></p>
 
 <pre><code><span class="c-key">def</span> _resolve(path: <span class="c-key">str</span>) -&gt; Path:
     raw = (path <span class="c-key">or</span> <span class="c-str">"."</span>).strip() <span class="c-key">or</span> <span class="c-str">"."</span>
@@ -635,12 +693,13 @@ a{color:var(--accent)}
         <span class="c-key">raise</span> PermissionError(<span class="c-str">"路径越界（沙箱仅允许 %s 内）：%s"</span> % (DATA_DIR, path))
     <span class="c-key">return</span> cand</code></pre>
 
-  <p>三道防线叠在一起：<strong>只读工具</strong>（没有 write/rm/exec）+ <strong>路径沙箱</strong> + <strong>资源上限</strong>：</p>
+  <p>防线叠在一起：<strong>读工具全只读</strong>（没有 rm/exec）+ <strong>双层路径沙箱</strong>（读=工作区、写=仅 output/）+ <strong>资源上限</strong>：</p>
   <table>
     <tr><th>位置</th><th>上限</th><th>为什么</th></tr>
     <tr><td>agent 循环</td><td>10 轮（<code>MAX_TURNS</code>）</td><td>防无限工具调用烧钱</td></tr>
     <tr><td>单次 LLM 调用</td><td>300s（<code>LLM_TIMEOUT</code>）</td><td>冷启动 + 慢生成，120s 会误杀（真踩过）</td></tr>
     <tr><td><code>read_file</code></td><td>8000 字符（<code>MAX_TOOL_RESULT</code>）</td><td>防单文件灌爆上下文</td></tr>
+    <tr><td><code>write_file</code></td><td>200KB（<code>MAX_WRITE_BYTES</code>）· 仅 <code>output/</code> · 默认防覆盖</td><td>写工具是唯一出口，范围最小化</td></tr>
     <tr><td>时间线展示</td><td>reasoning ≤800 / tool_result ≤1200</td><td>UI 不刷屏（上下文里仍是全量）</td></tr>
     <tr><td><code>search_files</code></td><td>50 条命中 / 扫 3000 文件 / 跳过 &gt;2MB 文件</td><td>防一次正则扫全盘</td></tr>
     <tr><td><code>list_dir</code></td><td>200 项</td><td>防长目录刷屏</td></tr>
@@ -648,33 +707,37 @@ a{color:var(--accent)}
   </table>
 
   <div class="callout warn">
-    <strong>已知边界（文档里明写，不藏）：</strong><code>POST /api/chat</code> 没有鉴权、不校验 Origin。
-    同机进程或恶意网页（<code>no-cors</code> + 简单请求）可以<strong>触发一次 agent 运行</strong>，
-    影响仅限<strong>消耗你的模型额度</strong>——响应是跨域不可读的 SSE，工具全只读，
-    <strong>数据读不走</strong>。暴露到局域网前必须先加 Origin/token 校验。
+    <strong>已知边界（文档里明写，不藏）：</strong>进门已有双门——非 JSON Content-Type 拒（415）、
+    非本机 Origin 拒（403），恶意网页的 <code>no-cors</code> 简单请求两道门都过不去；
+    但<strong>没有 token 鉴权</strong>（同机信任模型），同机其它进程可以直接调 API。
+    即便被触发一次运行，影响也仅限<strong>消耗模型额度</strong>：响应是跨域不可读的 SSE，
+    读工具出不了工作区、写工具出不了 <code>output/</code>，<strong>数据读不走、语料改不了</strong>。
+    暴露到局域网前必须先加 token（见 EXTENDING.md）。
   </div>
 </section>
 
 <!-- ============================ 7 ============================ -->
 <section id="s7">
   <h2><span class="no">07</span>对照：源码地图</h2>
-  <p class="lead">读完图直接去源码里找：769 行分成 8 段，每段一个职责。</p>
+  <p class="lead">读完图直接去源码里找：1116 行分成 8 段（+ <code>static/</code> 两个前端文件），每段一个职责。</p>
 
   <table>
     <tr><th>行</th><th>段落</th><th>关键符号</th></tr>
-    <tr><td><code>39–112</code></td><td>配置</td><td>HOST / PORT_DEFAULT / DATA_DIR / MAX_TURNS / LLM_TIMEOUT / 截断上限 / OLLAMA / SYSTEM_PROMPT 58 / TOOL_SPECS 66 / SKIP_DIRS 110</td></tr>
-    <tr><td><code>114–154</code></td><td>本地配置</td><td>CONFIG_PATH（可用 <code>MVP_CONFIG</code> 覆盖）、<code>load_local_config()</code> 117</td></tr>
-    <tr><td><code>156–284</code></td><td>后端</td><td>LLMError / OpenAICompatBackend / normalize_tool_calls 239 / <code>build_backend()</code> 255</td></tr>
-    <tr><td><code>286–389</code></td><td>沙箱工具</td><td><code>_resolve()</code> 287 / list_dir / read_file / search_files / TOOL_FUNCS 372</td></tr>
-    <tr><td><code>391–458</code></td><td>Agent 循环</td><td><code>run_agent()</code> 392 · 空内容重试 443 · 轮数用尽报错 457</td></tr>
-    <tr><td><code>461–630</code></td><td>内嵌 UI</td><td>INDEX_HTML 461 · esc() 567 · handle() 576 · send() 596</td></tr>
-    <tr><td><code>632–739</code></td><td>HTTP 服务</td><td>Handler 632 · protocol_version 637 · log_message 639 · do_GET 663 · do_POST 684 · emit 715</td></tr>
-    <tr><td><code>741–769</code></td><td>入口</td><td>main() 741（端口 / 自动开浏览器 / 启动打印 config 加载结果）</td></tr>
+    <tr><td><code>42–152</code></td><td>配置</td><td>HOST 43 / PORT_DEFAULT 44 / DATA_DIR / MAX_TURNS 50 / LLM_TIMEOUT 53 / STREAM 61 / SESSIONS_DIR 65 / OLLAMA 72 / SYSTEM_PROMPT 78 / TOOL_SPECS 88 / SKIP_DIRS 149</td></tr>
+    <tr><td><code>153–194</code></td><td>本地配置</td><td>CONFIG_PATH（可用 <code>MVP_CONFIG</code> 覆盖）、<code>load_local_config()</code> 156</td></tr>
+    <tr><td><code>195–426</code></td><td>后端</td><td>LLMError 196 / <code>chat()</code> 217 / <code>stream_chat()</code> 268 / normalize_tool_calls 380 / <code>build_backend()</code> 396</td></tr>
+    <tr><td><code>427–572</code></td><td>沙箱工具</td><td><code>_resolve()</code> 428 / <code>_resolve_write()</code> 513 / <code>tool_write_file</code> 526 / TOOL_FUNCS 553 / <code>call_tool()</code> 557</td></tr>
+    <tr><td><code>573–686</code></td><td>会话持久化</td><td><code>SessionStore</code> 574 · _path 592（id 白名单）· messages_for_llm 667 · trim_messages 678 · prune 660</td></tr>
+    <tr><td><code>687–837</code></td><td>Agent 循环</td><td><code>run_agent()</code> 688 · call_llm 流式/回退 705 · 停止检查点 750/759 · 空内容重试 819</td></tr>
+    <tr><td><code>838–1079</code></td><td>HTTP 服务</td><td>STATIC_DIR 840 · STORE 845 · ACTIVE_RUNS 846 · Handler 850 · log_message 857 · log_request 871 · do_GET 899 · do_DELETE 935 · _post_guard 946 · do_POST 965 · emit 1023</td></tr>
+    <tr><td><code>1080–1116</code></td><td>入口</td><td>main() 1080（static 校验 / 端口 / 自动开浏览器 / prune / 启动打印含流式开关）</td></tr>
+    <tr><td><code>static/</code></td><td>前端</td><td>index.html 130 行 · app.js 336 行：esc() 59 · renderMessage() 104 · loadSessions() 130 · handle() 210 · send() 268</td></tr>
   </table>
 
   <p>配套文档（都与上表行号一致）：</p>
   <p style="font-size:15px">
-    <a href="README.md">README.md</a> ·
+    <a href="README.md">README.md</a>（English） ·
+    <a href="README.zh-CN.md">README.zh-CN</a> ·
     <a href="docs/ARCHITECTURE.md">ARCHITECTURE</a> ·
     <a href="docs/API.md">API</a> ·
     <a href="docs/CONFIG.md">CONFIG</a> ·
@@ -687,7 +750,7 @@ a{color:var(--accent)}
 <!-- ============================ 8 ============================ -->
 <section id="s8">
   <h2><span class="no">08</span>收束：三个「真坑」</h2>
-  <p class="lead">面试讲原理不加分，讲踩坑才加分。这三件事是这个 769 行项目里真正被咬过的地方。</p>
+  <p class="lead">面试讲原理不加分，讲踩坑才加分。这三件事是这个 1116 行项目里真正被咬过的地方。</p>
 
   <div class="grid2">
     <div class="callout warn">
@@ -718,7 +781,7 @@ a{color:var(--accent)}
 </section>
 
 <footer>
-  ai-agent-mvp · 单文件本地 Web Agent（原理验证型）· 源码 <code>agent_mvp.py</code> 769 行 ·
+  ai-agent-mvp · 单文件本地 Web Agent（原理验证型）· 源码 <code>agent_mvp.py</code> 1116 行 + <code>static/</code> ·
   本页零外部依赖，全部 SVG 内联；行号锚点与源码逐条核对过，改代码后请同步更新。
 </footer>
 

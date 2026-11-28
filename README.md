@@ -1,84 +1,121 @@
-# AI Agent MVP —— 单文件本地 Web Agent（原理验证型）
+# AI Agent MVP — A single-file local web agent (proof of principle)
 
-一个**不依赖任何 agent 框架**的最小 AI agent：`LLM + 工具调用循环`（≤10 轮）+ 3 个只读沙箱工具 + 单页 Web UI（SSE 实时时间线）。用途：把 agent 原理裸露出来，跑通一个真实任务，讲清「agent 到底是什么」。
+A minimal AI agent with **no agent framework**: an `LLM + tool-calling loop` (≤10 turns),
+4 sandboxed tools (3 read / 1 write), session persistence, token-level SSE streaming,
+and a single-page web UI. Built to expose how agents actually work — one readable
+command loop, no magic — while being presentable in a portfolio and usable for real work.
 
-![UI 时间线实测](screenshot.png)
+> 中文版：[README.zh-CN.md](README.zh-CN.md)
 
-## 快速运行
+![UI timeline](screenshot.png)
+
+## Quick start
 
 ```bash
 cd ~/Desktop/ai-agent-mvp
-python3 agent_mvp.py          # → 自动打开 http://127.0.0.1:8899
+python3 agent_mvp.py          # → opens http://127.0.0.1:8899
 ```
 
-- 零 `pip install`（只用标准库 + 本机已装的 `requests`）
-- 无头验证（零网络）：`python3 smoke_test.py`（离线脚本后端跑预设任务并断言）、全量单测 `python3 -m unittest discover -p "test_*.py" -v`（41 条，覆盖循环/沙箱/配置）
-- 命令行参数：`--port 9000` 换端口（8765 被本机另一个 Python 服务占用，故默认 8899）、`--no-open` 不自动开浏览器
+- Zero `pip install` (stdlib + the `requests` you already have)
+- Headless verification (no network): `python3 smoke_test.py` (offline scripted backend);
+  full suite: `python3 -m unittest discover -p "test_*.py" -v` — **91 tests**, covering
+  the loop, sandbox, config fallback, sessions, HTTP, and streaming
+- Flags: `--port 9000`, `--no-open`
 
-打开页面后点右下 **「▶ 预设任务」**：
+Click **「▶ 预设任务」** (preset task) in the page: the agent searches its bundled
+workspace, opens the study-roadmap file, and answers with the 5 W3 networking experiments —
+growing **token by token** (live reasoning block), with the session appearing in the
+sidebar and replayable after a refresh.
 
-> 我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？
+## What it does beyond a toy
 
-预期轨迹（实测）：`search_files 定位 →（有时再 list_dir）→ read_file 打开路线图 → 3 轮收敛，答出 5 个实验`。
+| Capability | Details |
+| --- | --- |
+| Multi-turn + persistence | One JSON per session (`sessions/`); survives refresh and restart; sidebar to switch, replay, delete |
+| Token-level streaming | `stream_chat()` generator emits `token` frames per chunk; `MVP_STREAM=0` turns it off |
+| Stop button | Runs mid-flight → checkpoints (per turn / per chunk) emit `stopped`; partial output never pollutes history |
+| Write tool | `write_file` restricted to `workspace/output/`, overwrite refused by default, 200KB cap, atomic write |
+| Dual-layer sandbox | Read = whole workspace (resolve-then-compare; blocks `../`, absolute paths, symlink escapes), write = `output/` only |
+| Dual backend | Local Ollama (default) or any OpenAI-compatible API; 3-tier config fallback (UI > env > config.json) |
+| Entry guards | Every POST requires `Content-Type: application/json` (415) + Origin allowlist (403); access log never records bodies |
 
-## 架构（一图流）
+## Architecture at a glance
 
 ```
-浏览器 UI ──POST /api/chat (SSE)──> ThreadingHTTPServer 127.0.0.1:8899
+Browser UI ──POST /api/chat (SSE, session_id)──> ThreadingHTTPServer 127.0.0.1:8899
     │                                   │
-    │                          run_agent(messages) 循环 ≤10 轮
+    │                          session get-or-create → first frame session(id)
+    │                          run_agent(history, on_persist, stop_event) ≤10 turns
     │                                   │
-    │                          Backend.chat(messages, tools)   ← 唯一后端接口
+    │                          call_llm(): stream_chat() streaming or chat() whole
     │                          ┌────────┴─────────┐
-    │                    Ollama /v1          任意 OpenAI 兼容 API /v1
-    │                    qwen3.8:27b         （base_url + key + model 三参数接入）
+    │                    Ollama /v1          any OpenAI-compatible API /v1
+    │                    qwen3.8:27b         (base_url + key + model)
     │                                   │
-    │              有 tool_calls → 执行沙箱工具 → 回填 role=tool 消息 → 下一轮
-    │              无 tool_calls → 最终答案
-    └──────── SSE 事件流回放：step(llm_call/reasoning/tool_call/tool_result/note) / final / error / done
+    │              has tool_calls → run sandboxed tool → append role=tool → next turn
+    │              no tool_calls  → final answer
+    │              stop_event set → emit stopped at next checkpoint
+    │                                   │
+    │                          on_persist → atomic sessions/*.json writes
+    └──────── SSE: session → step(…) / token×N / final / error / stopped / done
+
+Side REST: GET /api/sessions · GET/DELETE /api/sessions/{id} · POST /api/stop
 ```
 
-核心循环就这十几行（`agent_mvp.py: run_agent`）：
+The core loop is a few readable lines (`run_agent` in `agent_mvp.py`):
 
 ```python
 for turn in range(1, MAX_TURNS + 1):
-    resp = backend.chat(messages, TOOL_SPECS)      # ① 带着工具清单问 LLM
-    if resp["tool_calls"]:                          # ② 它要调工具
+    if stopped(): emit("stopped"); return          # ① checkpoint: user hit stop
+    resp, was_stopped = call_llm()                 # ② ask the LLM with tools (streams tokens)
+    if resp["tool_calls"]:                         # ③ it wants a tool
         for tc in resp["tool_calls"]:
-            result = call_tool(name, args)          # ③ 本机执行（沙箱内）
-            messages.append({"role": "tool", ...})  # ④ 结果塞回对话
-        continue                                    # ⑤ 回到 ①
-    return resp["content"]                          # 不调工具 = 给最终答案
+            result = call_tool(name, args)         # ④ run locally (inside sandbox)
+            messages.append({"role": "tool", ...}) # ⑤ feed the result back
+        continue                                   # ⑥ back to ①
+    return resp["content"]                         # no tool call = final answer
 ```
 
-## 文件
+## Design decisions worth knowing
 
-| 文件 | 作用 |
+- **No framework, one file for the backend** (~1,100 lines): the loop, sandbox, session
+  store, and SSE server are all auditable in one sitting; UI lives in `static/`.
+- **Sandbox is resolve-then-compare**: paths are fully resolved (symlinks, `..`) before
+  the prefix check — the ordering that defeats traversal attacks.
+- **Sessions never touch the data sandbox**: session JSON lives outside `DATA_DIR` so
+  `search_files` can't retrieve conversation history; LLM context is windowed to the
+  last 40 messages, cut at a user boundary (tool_call/tool_result pairs never split).
+- **Streaming falls back safely**: if `stream_chat` fails before the first token, the
+  loop retries once with plain `chat()`; after tokens are emitted it errors instead of
+  duplicating output.
+- **Stop is a checkpoint, not a kill**: `threading.Event` checked per turn and per
+  chunk; no threads are killed and partial answers are not persisted.
+
+## Docs
+
+| Doc | Contents |
 | --- | --- |
-| `agent_mvp.py` | 全部：配置 + config.json 加载 + 后端 + agent 循环 + 3 个工具 + HTTP/SSE 服务 + 内嵌 UI（769 行） |
-| `smoke_test.py` | 无头最小验证：断言 ≥2 次工具调用 + 答案含 tcpdump/抓包 |
-| `test_config.py` | 配置兜底链验证：加载器健壮性 + 三级优先级 + key 链 + key 不泄漏（14 条，无网络） |
-| `config.json` | 本机 provider 模型快照：给「自定义 API」兜底 base_url/model，**key 只写环境变量名不写明文**（见 [docs/CONFIG.md](docs/CONFIG.md)） |
-| `README.md` | 本文件（入口） |
-| `explainer.html` | **原理图解**：6 张 SVG 图讲清循环 / 数据流 / SSE / 配置兜底 / 沙箱（双击即开，零依赖） |
-| `screenshot.png` | 浏览器实测时间线截图（见 [docs/RUNBOOK.md](docs/RUNBOOK.md)） |
-| `docs/` | 完整文档套件，见下表 |
+| [explainer.html](explainer.html) | Illustrated explainer (Chinese): loop, data flow, SSE frames, config fallback, sandbox |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Module layout, state machine, session persistence, line-number map |
+| [docs/API.md](docs/API.md) | HTTP API + SSE protocol (incl. `token` / `stopped` frames) |
+| [docs/CONFIG.md](docs/CONFIG.md) | Env vars, `config.json` schema, 3-tier fallback, key boundaries |
+| [docs/SECURITY.md](docs/SECURITY.md) | Dual-layer sandbox, resource caps, key safety, failure-path table |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Six reproduction paths, measured data, troubleshooting (Chinese) |
+| [docs/EXTENDING.md](docs/EXTENDING.md) | Add tools / backends (incl. `stream_chat`) / UI changes |
 
-## 文档索引
+## Interview one-minute story (STAR)
 
-| 文档 | 内容 |
-| --- | --- |
-| [explainer.html](explainer.html) | **原理图解（HTML + 图示）**：全景一图流、agent 状态机、六步数据流、SSE 帧、三级兜底、路径沙箱 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块分层、agent 状态机、UI↔服务端数据流、代码地图（行号表） |
-| [docs/API.md](docs/API.md) | HTTP API（`/`、`/api/health`、`/api/chat`）+ SSE 事件协议 + 两段式错误语义 |
-| [docs/CONFIG.md](docs/CONFIG.md) | 环境变量全表、`config.json` schema、三级优先级链、key 的边界、双后端接入 |
-| [docs/SECURITY.md](docs/SECURITY.md) | 路径沙箱、只读工具、资源上限、key 安全、失败路径验证表 |
-| [docs/RUNBOOK.md](docs/RUNBOOK.md) | 六条复现验证路径 + 失败路径 + 实测数据 + 排障速查 + 踩坑记录 |
-| [docs/EXTENDING.md](docs/EXTENDING.md) | 加工具 / 加后端 / 改 UI / 接新 provider / 后续方向 |
-
-## 面试 1 分钟故事（STAR）
-
-- **S/T**：想验证「AI agent 到底是不是就是一个 LLM 循环」，要一个能现场演示、能讲清原理的最小实现。
-- **A**：不用 LangChain，手写 769 行 Python：OpenAI 兼容后端抽象（Ollama/云端 API 双后端可切）、≤10 轮工具调用循环、3 个路径沙箱只读工具、单文件 Web 服务用 SSE 把每一步（模型思考/工具参数/工具结果）实时回放到页面时间线上。
-- **R**：零依赖一条命令启动；预设任务 3 轮收敛、2–3 次工具调用、答对全部 5 个实验；路径逃逸、假 key 401、10 轮上限、缺 key 400 等失败路径全部按预期报错。
-- **学到什么**：agent 的本质 = 「LLM 决定下一步 + 工具执行 + 结果回填」的状态机；工程上真正的坑不在循环本身，而在**资源时序**（模型冷加载）、**安全边界**（路径沙箱、key 不落日志）和**可观测性**（没有时间线就调不动 agent）。
+- **Situation/Task**: wanted to verify the claim that "an AI agent is just an LLM in a
+  loop" — with something demoable live, explainable line-by-line, and usable for real work.
+- **Action**: no LangChain; ~1,100 lines of Python: OpenAI-compatible backend abstraction
+  (Ollama + any cloud API), ≤10-turn tool loop, dual-layer path sandbox, session
+  persistence (per-session JSON, 40-message LLM window cut at user boundaries,
+  per-session locks), token-level SSE streaming with automatic fallback, checkpoint-based
+  stop; a single-page UI renders every step onto a live timeline.
+- **Result**: zero-dependency one-command start; preset task converges in 3 turns with
+  all 5 experiments correct; 91 offline tests green; escape/401/415/403/turn-cap/stop
+  failure paths all behave as specified.
+- **Learned**: the loop itself is trivial — the engineering lives in resource timing
+  (model cold start), security boundaries (sandbox, key hygiene, CSRF guards),
+  consistency (concurrent session writes, no half-written messages), and observability
+  (without a timeline you cannot debug an agent).

@@ -47,7 +47,7 @@
 }
 ```
 
-### 读取规则（`load_local_config()`，`agent_mvp.py:154`）
+### 读取规则（`load_local_config()`，`agent_mvp.py:156`）
 
 | 读什么 | 怎么读 |
 | --- | --- |
@@ -66,7 +66,7 @@
 
 ## 三级优先级链（自定义 API）
 
-`build_backend()`（`agent_mvp.py:293`）对三个字段分别取值，**UI 输入 > 环境变量 > config.json**：
+`build_backend()`（`agent_mvp.py:396`）对三个字段分别取值，**UI 输入 > 环境变量 > config.json**：
 
 | 字段 | 优先级链 |
 | --- | --- |
@@ -99,7 +99,7 @@
   永不记 key（`$("#apiKey").oninput` 只写内存，`saveCfg()` 里没有 key 字段）。
 - **网络**：key 只出现在**单次** `POST /api/chat` 的请求体里。
 - **服务端**：不落盘、不写 key——`Handler.log_message()` 被覆盖成 `pass`
-  （`agent_mvp.py:704`），访问日志由 `log_request()` 单独输出，**只记方法/路径/状态/耗时**，
+  （`agent_mvp.py:857`），访问日志由 `log_request()` 单独输出，**只记方法/路径/状态/耗时**，
   永不记 body/header（key 在请求体里，所以不可能进日志；`MVP_QUIET=1` 可整体静默）。
 - **健康检查**：`/api/health` 的 `local_config` 只回 `api_key_env`（变量名），不回值。
 - **启动打印**：只打印「key 走环境变量 DEMO_API_KEY」，不打印值。

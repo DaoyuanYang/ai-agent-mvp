@@ -5,13 +5,15 @@
 
 ## 1. 网络暴露面
 
-- 服务只绑 `127.0.0.1`（`HOST` 常量，`agent_mvp.py:40`），不监听 `0.0.0.0`，局域网内不可达。
+- 服务只绑 `127.0.0.1`（`HOST` 常量，`agent_mvp.py:43`），不监听 `0.0.0.0`，局域网内不可达。
 - 出站请求只发往两处：配置的 LLM 端点（Ollama 或自定义 API）和 Ollama 的 `/api/version` 探活；
   没有任何其它网络调用。
-- **已知边界（刻意未做）**：`POST /api/chat` 没有鉴权、没有校验 `Origin`。同机的其它进程可以直接调它，
-  恶意网页也能以 `mode:"no-cors"` + `text/plain` 发出「简单请求」触发一次 agent 运行。
-  影响评估：**只能消耗你的模型额度/算力，读不走任何数据**——响应是 SSE 流且跨域不可读，
-  工具全只读、结果只回流到那条读不到的流里。若将来要暴露到局域网，先加 Origin 校验或 token（见 [EXTENDING.md](EXTENDING.md)）。
+- **进门双门**（`_post_guard()`，`agent_mvp.py:946`）：所有 POST 必须带
+  `Content-Type: application/json`（否则 415）+ `Origin` 白名单（本机端口，否则 403）——
+  恶意网页的 `no-cors` 简单请求带不了 JSON 头，两道门都过不去。
+- **已知边界（刻意未做）**：没有 token 鉴权。同机的其它进程可以直接调 API（同机信任模型）；
+  SSE 响应跨域不可读、工具结果只回流到那条流里，**读不走数据**。若将来要暴露到局域网，
+  先加 token（见 [EXTENDING.md](EXTENDING.md)）。
 
 ## 2. 路径沙箱（双层模型）
 
@@ -99,6 +101,8 @@ tool_call 参数 + 访问日志」。SYSTEM_PROMPT 同步约束「仅在用户�
 | `write_file` 目标已存在且未传 `overwrite` | 工具返回「错误：文件已存在（如需覆盖传 overwrite=true）」 |
 | `write_file` 内容超 200KB | 工具返回「错误：内容超过 … 字节上限」，不落盘 |
 | 请求体不是合法 JSON | `400` JSON：「请求解析失败：…」 |
+| POST 不带 `Content-Type: application/json` | `415` JSON：「Content-Type 必须是 application/json」 |
+| POST 带非本机 `Origin` | `403` JSON：「Origin 不允许：…」 |
 | `config.json` 缺失/损坏 | 启动正常，`/api/health` 里 `local_config.loaded=false` + `error` |
 
 逐条怎么跑见 [RUNBOOK.md](RUNBOOK.md) 的「失败路径验证」。

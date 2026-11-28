@@ -3,11 +3,11 @@
 > ai-agent-mvp 文档套件 · 服务只绑 `127.0.0.1`，默认端口 **8899**（`--port` 可换）。
 > 路由：`GET /`（静态 UI）、`GET /api/health`、`POST /api/chat`（SSE）、
 > `POST /api/stop`（停止）、`GET /api/sessions`、`GET/DELETE /api/sessions/{id}`（会话 REST）。
-> 路由实现见 `Handler`（`agent_mvp.py:697`），刻意不用框架，就几个 `if`。
+> 路由实现见 `Handler`（`agent_mvp.py:850`），刻意不用框架，就几个 `if`。
 
 ## `GET /`
 
-返回单页 UI（`static/index.html`，经 `STATIC_DIR`（`agent_mvp.py:689`）读盘）。
+返回单页 UI（`static/index.html`，经 `STATIC_DIR`（`agent_mvp.py:840`）读盘）。
 `/index.html` 等价；`GET /app.js` 返回前端逻辑（`static/app.js`，`application/javascript`）。
 其余路径 → `404 {"error": "not found"}`。
 
@@ -72,7 +72,7 @@
 | `Content-Type` 不是 `application/json`（跨站「简单请求」带不了该头） | 415 | `application/json` | `{"error": "Content-Type 必须是 application/json"}` |
 | `Origin` 非本机白名单（127.0.0.1 / localhost 当前端口） | 403 | `application/json` | `{"error": "…"}` |
 
-415 + 403 由 `_post_guard()`（`agent_mvp.py:793`）统一执行：跨站驱动式请求既带不了 JSON 头
+415 + 403 由 `_post_guard()`（`agent_mvp.py:946`）统一执行：跨站驱动式请求既带不了 JSON 头
 也过不了 Origin 白名单，两道门都在建后端之前（详见 [SECURITY.md](SECURITY.md) §1）。
 
 建后端成功 → `200 text/event-stream`，开 SSE 流，见下节。
@@ -88,7 +88,7 @@
 ### 进入流之后
 
 开流后**第一帧必是 `session`**（回传 `id`/`title`，浏览器记下供下一轮 `session_id` 续接）。
-服务端定义 `emit(event, data)` 闭包（`agent_mvp.py:852`）逐帧写入，任何失败都以
+服务端定义 `emit(event, data)` 闭包（`agent_mvp.py:1023`）逐帧写入，任何失败都以
 `error` 事件表达，**`done` 在 `finally` 里必发**（浏览器据此解锁按钮并刷新会话侧栏）。
 `BrokenPipeError`（用户关了页面）直接静默返回，不刷错误。
 
@@ -104,7 +104,7 @@
 | `DELETE /api/sessions/{id}` | `{"ok": true}` | 不存在 → 404；删除后锁一并释放 |
 
 id 白名单 `s_[0-9a-z_]+`，非法 id（如 `../../etc/passwd`）在触碰文件系统前就被拒
-（`SessionStore._path`，`agent_mvp.py:489`）。侧栏回放由 `GET /api/sessions/{id}` 取
+（`SessionStore._path`，`agent_mvp.py:592`）。侧栏回放由 `GET /api/sessions/{id}` 取
 `messages`，前端 `renderMessage()` 从 OpenAI 形状消息派生时间线（`static/app.js` §3）。
 
 ## `POST /api/stop`
@@ -131,7 +131,7 @@ id 白名单 `s_[0-9a-z_]+`，非法 id（如 `../../etc/passwd`）在触碰文�
 | --- | --- | --- |
 | `session` | `id`, `title`, `created` | **首帧**：本条消息所属会话（新建或续接同一个），浏览器记入 `mvp_last_session` |
 | `step` | `type:"llm_call"`, `turn`, `model` | 第 N 轮开始调模型 |
-| `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 非流式整段推理；流式下推理走 `token` 帧，此帧不再出现 |
+| `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 整段推理（非流式的唯一推理展示）。流式下推理先走 `token` 帧实时长出，此帧仍会发出，但**前端对已有实时思考块的轮次去重、不重复渲染** |
 | `step` | `type:"tool_call"`, `turn`, `name`, `args` | 模型要调工具（args 已解析成对象；JSON 解析失败则为 `{"_invalid_json": true}` 且**不执行工具**） |
 | `step` | `type:"tool_result"`, `turn`, `name`, `text`（≤1200 字） | 工具返回（**全量结果进上下文**，时间线只显示截断版） |
 | `step` | `type:"note"`, `turn`, `text` | 提示（如「模型返回空内容，重试一次」） |

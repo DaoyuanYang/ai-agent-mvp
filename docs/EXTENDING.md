@@ -1,7 +1,8 @@
 # 扩展指南（EXTENDING）
 
 > ai-agent-mvp 文档套件 · 三条扩展路径，全部遵守一个原则：**`run_agent()` 循环零改动**。
-> 它只认一个接口：`backend.chat(messages, tools) -> {content, reasoning, tool_calls, usage}`。
+> 它只认一个接口：`backend.chat(messages, tools) -> {content, reasoning, tool_calls, usage}`；
+> 可选实现 `stream_chat()` 生成器即自动获得 token 级流式（见 §二）。
 
 ## 一、加工具（三步）
 
@@ -31,12 +32,16 @@
 ```
 
 失败一律 `raise LLMError("…")`（`run_agent` 和 `do_POST` 都只认它）。然后在
-`build_backend()`（`agent_mvp.py:255`）加一个 `type` 分支即可。
+`build_backend()`（`agent_mvp.py:396`）加一个 `type` 分支即可。
 
 现成可参考：`OpenAICompatBackend` 已经通吃 Ollama `/v1`、DeepSeek、OpenAI、月之暗面、DeepSeek
 ——它们只差 `base_url/key/model` 三个参数（`normalize_base_url()` 会把粘贴的
 `api.openai.com`、`…/v1/chat/completions` 统一成 `…/v1`）。
-`normalize_tool_calls()`（`agent_mvp.py:239`）负责把各家不规范的 `tool_calls` 拉回 OpenAI 形状。
+`normalize_tool_calls()`（`agent_mvp.py:380`）负责把各家不规范的 `tool_calls` 拉回 OpenAI 形状。
+
+**可选流式**：新后端再实现 `stream_chat(messages, tools)` 生成器（yield `{"delta"}` /
+`{"reasoning_delta"}` / 末帧 `{"final": chat同形状}`），`run_agent` 探测到就自动走
+token 级 SSE；不实现则回退 `.chat()` 整段返回——参考 `OpenAICompatBackend.stream_chat()`。
 
 **换 Anthropic**：新增 `AnthropicBackend` 类（协议不同：`/v1/messages`、`tool_use` 内容块），
 在 `build_backend()` 加 `type == "anthropic"` 分支，`run_agent` 一行不用改。
@@ -48,10 +53,11 @@
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 新事件类型 | `static/app.js` 第 3 段 `handle()` 加一个 `else if` |
+| 新事件类型 | `static/app.js` 第 4 段 `handle()` 加一个 `else if`（`token`/`stopped` 是现成样例） |
 | 新配置项持久化 | `static/app.js` 第 0 段 `saveCfg()` —— **注意 key 永不进 localStorage** |
-| 发送请求体字段 | `static/app.js` 第 4 段 `send()` 里的 `body` 组装 |
+| 发送请求体字段 | `static/app.js` 第 5 段 `send()` 里的 `body` 组装 |
 | 健康检查展示 | `static/app.js` 第 1 段 `fetch("/api/health")` 回调（预填逻辑也在这） |
+| 会话侧栏 / 回放 | `static/app.js` 第 3 段（`loadSessions/openSession/renderMessage`） |
 | 样式 / 主题 | `static/index.html` 的 `<style>` 段：`:root` 深色变量、`[data-theme]` 显式覆盖、`prefers-color-scheme` 跟随系统 |
 | 渲染器 | `renderStep/renderFinal/renderError/renderMessage`（`static/app.js` 第 2 段）；历史回放走 `renderMessage` |
 
@@ -73,12 +79,15 @@
 
 ## 五、安全相关的后续方向
 
-- **Origin/token 校验**：当前 `POST /api/chat` 无鉴权（影响与评估见 [SECURITY.md §1](SECURITY.md)），
-  暴露到局域网前必须加。
-- **工具写权限**：`write_file` 必须限定到独立输出目录，绝不能放开到 `DATA_DIR` 全域。
+- **token 鉴权**：当前进门防线 = 415/403 双门（见 [SECURITY.md §1](SECURITY.md)），
+  同机信任模型；暴露到局域网前必须加 token。
+- **工具写权限**：`write_file` 已限定 `output/`，绝不能放开到 `DATA_DIR` 全域。
 
-## 六、原有后续方向
+## 六、原有后续方向（本轮已完成的划掉，其余是超出 MVP 边界的候选）
 
-- 对话历史持久化 / 多轮上下文裁剪
-- 流式输出 token（现在是步骤级 SSE，答案一次性给）
+- ~~对话历史持久化 / 多轮上下文裁剪~~ → 已实现（SessionStore + 40 条窗口）
+- ~~流式输出 token~~ → 已实现（`stream_chat` + `token` SSE 帧）
+- ~~停止按钮~~ → 已实现（`/api/stop` + 检查点）
 - 换 Anthropic 后端：加一个 `AnthropicBackend` 类
+- 会话导出 / 搜索 / 改名；上下文摘要压缩（超长会话不裁历史而是摘要）
+- WebSocket 替代 SSE；多用户与 0.0.0.0 部署（需先做鉴权）

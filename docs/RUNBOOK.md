@@ -87,6 +87,28 @@ python3 -u agent_mvp.py --no-open   # 启动打印：本地 config.json = 加载
 
 ## 二、实测数据
 
+### 2026-11-28（P5 会话 / P6 流式 / P7 文档化后的整体回归）
+
+- **全量单测 PASS**：`unittest discover` **91 tests OK**（2.6s，零网络）——
+  config 14 + core 7 + tools 29 + sessions 12 + http 19 + stream 10
+- **离线 smoke PASS（exit 0）**：ScriptedBackend 3 轮 / 2 次工具调用 / 答案含 tcpdump，`SMOKE PASS`
+- **本机 Ollama 浏览器全流程走查 PASS**（headless Chrome + CDP 驱动，2026-11-28）：
+  - 预设任务：3 轮 / 3 工具 / 3488 tokens / 25.5s，答案 5 实验全对（tcpdump 等）
+  - **多轮历史**：同会话追问「DNS 用什么命令」→ 1 轮直接作答（含 `dig`），
+    流式逐秒采样字数增量 `+13 +5 +9 +6 +4 +6 +10 …`（token 流式增长实证）
+  - **写文件**：明确要求后 `write_file` 落 `workspace/output/w3_notes.md`（1789B，
+    时间线可见 `write_file` tool_call；工具回报 1102 字符与 UTF-8 字节数一致）
+  - **停止**：长任务起跑 3.5s 后点「■ 停止」→ **0.4s** 回到空闲，出现「已停止」标记，
+    顶栏 `轮数1 / 耗时3.9s`；会话 JSON 末条是 user 消息——**半截 assistant 未落盘**
+  - **刷新回放**：重载页面自动恢复 `mvp_last_session`，8 节点 / 1 final 完整回放
+- **screenshot.png 重截**（3000×1900 @2x）：侧栏 5 会话 + 顶栏指标 + 工具链 +
+  思考块在答案**上方**（本轮修了 reasoning 追加顺序/去重）
+- **脱敏 grep 零命中**：敏感词表（客户工作区路径 / 旧个人配置来源 / 厂商 API 名——词表本身不入库）
+  对 py/md/html/js/json/txt 及 git 历史全量扫描均无匹配
+- 早前 P6 实测（同日）：热模型 45 个 `token` 帧后停止 @6.2s 生效；
+  `MVP_STREAM=0` 退回整段（0 token 帧，final stats prompt752/completion127）；
+  直接 `run_agent` 停止检查点延迟 0.1–0.2s；`smoke_test.py --real` SMOKE PASS
+
 ### 2026-11-08（本次文档化改造后的回归）
 
 - **smoke test PASS（exit 0）**：3 轮 / **2 次**工具调用（`search_files` → `read_file`）/
