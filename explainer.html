@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Agent 原理图解 — ai-agent-mvp</title>
+<style>
+:root{
+  --bg:#0e1116; --panel:#161b22; --panel2:#11161d; --border:#2d333b;
+  --text:#e6edf3; --muted:#9da7b3; --accent:#58a6ff; --ok:#3fb950;
+  --warn:#d29922; --danger:#f85149;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--text);
+  font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,"Microsoft YaHei",sans-serif;
+}
+.wrap{max-width:1060px;margin:0 auto;padding:36px 20px 90px}
+header.hero{border-bottom:1px solid var(--border);padding-bottom:26px;margin-bottom:26px}
+h1{font-size:30px;line-height:1.3;margin:0 0 10px}
+.sub{color:var(--muted);font-size:15px;margin:0 0 18px}
+.tag{display:inline-block;background:#132135;color:var(--accent);border:1px solid #1f3a5f;
+  border-radius:999px;padding:1px 10px;font-size:12.5px;margin-right:6px}
+img.shot{width:100%;border:1px solid var(--border);border-radius:10px;display:block;margin-top:18px}
+nav.toc{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin:22px 0 4px}
+nav.toc a{display:block;background:var(--panel);border:1px solid var(--border);border-radius:8px;
+  padding:9px 12px;color:var(--text);text-decoration:none;font-size:14.5px;transition:.15s}
+nav.toc a:hover{border-color:var(--accent);color:var(--accent)}
+section{background:var(--panel);border:1px solid var(--border);border-radius:12px;
+  padding:22px 24px 26px;margin:26px 0}
+section h2{font-size:21px;margin:0 0 6px;padding-top:2px}
+section h2 .no{color:var(--accent);font-family:ui-monospace,Menlo,monospace;margin-right:8px}
+.lead{color:var(--muted);font-size:15px;margin:0 0 16px}
+p{margin:12px 0}
+strong{color:#fff}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.92em;
+  background:#1b2029;border:1px solid var(--border);border-radius:5px;padding:1px 5px;color:#a5d6ff}
+pre{background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:14px 16px;
+  overflow-x:auto;font-size:13.5px;line-height:1.6;color:#c9d1d9;margin:14px 0}
+pre code{background:none;border:none;padding:0;color:inherit}
+.c-key{color:#7ee787}.c-com{color:#8b949e}.c-str{color:#a5d6ff}
+.svgwrap{overflow-x:auto;background:var(--panel2);border:1px solid var(--border);
+  border-radius:10px;padding:12px 8px;margin:16px 0 6px}
+.svgwrap svg{display:block;width:100%;min-width:760px;height:auto}
+.cap{color:var(--muted);font-size:13.5px;text-align:center;margin:2px 0 16px}
+table{border-collapse:collapse;width:100%;font-size:14.5px;margin:14px 0 6px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--border);padding:8px 11px;text-align:left;vertical-align:top;white-space:normal}
+th{background:#1b2029;font-weight:600;white-space:nowrap}
+td code{white-space:nowrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.grid2{grid-template-columns:1fr}}
+.callout{border-left:3px solid var(--accent);background:#132135;border-radius:0 8px 8px 0;
+  padding:10px 14px;margin:14px 0;font-size:14.5px;color:#cfd9e4}
+.callout.warn{border-left-color:var(--warn);background:#241d10}
+.callout.ok{border-left-color:var(--ok);background:#11221a}
+.kbd{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;color:var(--warn)}
+/* SVG 元素样式（由页面样式表作用于内联 SVG） */
+.node{fill:#1c2430;stroke:#3b4454;stroke-width:1.2}
+.n-acc{fill:#132135;stroke:#58a6ff}
+.n-ok{fill:#12261a;stroke:#3fb950}
+.n-warn{fill:#2a2113;stroke:#d29922}
+.n-bad{fill:#2a1616;stroke:#f85149}
+.t{fill:#e6edf3;font-size:14px;font-weight:600;text-anchor:middle}
+.ts{fill:#9da7b3;font-size:11.5px;text-anchor:middle}
+.tl{fill:#9da7b3;font-size:12px}
+.lane{fill:#141a24;stroke:#3b4454;stroke-width:1.2;stroke-dasharray:5 4}
+.edge{stroke:#58a6ff;stroke-width:1.9;fill:none}
+.edge-d{stroke:#8b949e;stroke-width:1.7;fill:none;stroke-dasharray:7 6}
+.flow{stroke-dasharray:7 6;animation:dash 1.3s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-26}}
+@media(prefers-reduced-motion:reduce){.flow,.edge-d{animation:none}}
+footer{color:var(--muted);font-size:13.5px;border-top:1px solid var(--border);
+  padding-top:16px;margin-top:30px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>AI Agent 到底是什么 —— 原理图解</h1>
+  <p class="sub">
+    <span class="tag">单文件 · 零依赖 · 断网可开</span>
+    <span class="tag">配合 ai-agent-mvp（769 行 Python）食用</span>
+    本页用 6 张图讲清一个真实 agent 的全部原理：循环、工具、沙箱、SSE、配置兜底、安全边界。
+  </p>
+
+  <div class="callout ok">
+    <strong>一句话结论：</strong>agent 不是魔法，也不是框架——它就是一个
+    <strong>「LLM 决定下一步 + 工具执行 + 结果回填」的状态机</strong>。
+    本仓库把它裸写出来：<code>agent_mvp.py</code> 769 行，零框架，看完整个原理就是看完一个
+    <code>for</code> 循环加三个只读工具。
+  </div>
+
+  <nav class="toc">
+    <a href="#s1">1 · 全景：一次请求穿过哪里</a>
+    <a href="#s2">2 · 核心：agent 循环状态机</a>
+    <a href="#s3">3 · 数据流：六步走一遍</a>
+    <a href="#s4">4 · 协议：SSE 帧长什么样</a>
+    <a href="#s5">5 · 配置：三级兜底与 key 边界</a>
+    <a href="#s6">6 · 安全：路径沙箱与资源上限</a>
+    <a href="#s7">7 · 对照：源码地图</a>
+    <a href="#s8">8 · 收束：三个「真坑」</a>
+  </nav>
+
+  <img class="shot" src="screenshot.png" alt="实测 UI 时间线截图">
+</header>
+
+<!-- ============================ 1 ============================ -->
+<section id="s1">
+  <h2><span class="no">01</span>全景：一次请求穿过哪里</h2>
+  <p class="lead">浏览器只是「显示器 + 转发器」，真正的 agent 在服务端进程里转圈。</p>
+
+  <p>把整张图分成四层来看，每层只干一件事：</p>
+  <table>
+    <tr><th>层</th><th>是谁</th><th>只负责</th></tr>
+    <tr><td>呈现层</td><td>浏览器 <code>INDEX_HTML</code>（agent_mvp.py:461）</td><td>填表单、按帧渲染时间线、显示顶栏指标</td></tr>
+    <tr><td>服务层</td><td><code>Handler</code>（agent_mvp.py:632）三个路由</td><td>接 POST、先校验后开流、逐帧 <code>flush</code></td></tr>
+    <tr><td>决策层</td><td><code>run_agent()</code>（agent_mvp.py:392）</td><td>那个 for 循环：问模型 → 跑工具 → 回填 → 再问</td></tr>
+    <tr><td>执行层</td><td><code>TOOL_FUNCS</code> + <code>Backend.chat()</code></td><td>本机沙箱内读文件 / 出网调模型</td></tr>
+  </table>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 480" role="img" aria-label="全景架构图">
+    <defs>
+      <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+      <marker id="a1d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker>
+    </defs>
+
+    <!-- 列1：浏览器 -->
+    <rect class="node" x="16" y="40" width="200" height="120" rx="9"/>
+    <text class="t" x="116" y="66">浏览器 UI</text>
+    <text class="ts" x="116" y="88">INDEX_HTML 461</text>
+    <text class="ts" x="116" y="110">时间线 / 后端表单</text>
+    <text class="ts" x="116" y="132">key 只在内存 apiKeyMem</text>
+
+    <rect class="node" x="16" y="230" width="200" height="130" rx="9"/>
+    <text class="t" x="116" y="258">3 个只读工具</text>
+    <text class="ts" x="116" y="280">TOOL_FUNCS 372</text>
+    <text class="ts" x="116" y="304">list_dir · read_file</text>
+    <text class="ts" x="116" y="326">search_files</text>
+    <text class="ts" x="116" y="348">call_tool() 统一分发</text>
+
+    <rect class="node n-acc" x="16" y="395" width="200" height="60" rx="9"/>
+    <text class="t" x="116" y="421">DATA_DIR 沙箱根</text>
+    <text class="ts" x="116" y="443">MVP_DATA_DIR（路径必须落其内）</text>
+
+    <!-- 列2：服务端 -->
+    <rect class="node" x="330" y="40" width="250" height="120" rx="9"/>
+    <text class="t" x="455" y="66">HTTP 服务</text>
+    <text class="ts" x="455" y="88">Handler 632</text>
+    <text class="ts" x="455" y="110">do_GET 663 · do_POST 684</text>
+    <text class="ts" x="455" y="132">127.0.0.1:8899（只绑回环）</text>
+
+    <rect class="node n-acc" x="330" y="230" width="250" height="130" rx="9"/>
+    <text class="t" x="455" y="258">run_agent() 392</text>
+    <text class="ts" x="455" y="282">循环 ≤10 轮（MAX_TURNS）</text>
+    <text class="ts" x="455" y="306">每步 emit(step/final/error)</text>
+    <text class="ts" x="455" y="330">工具结果回填 messages</text>
+    <text class="ts" x="455" y="352">空内容重试 1 次（443）</text>
+
+    <!-- 列3：后端 -->
+    <rect class="node" x="640" y="40" width="146" height="110" rx="9"/>
+    <text class="t" x="713" y="70">Ollama /v1</text>
+    <text class="ts" x="713" y="94">qwen3.8:27b</text>
+    <text class="ts" x="713" y="116">127.0.0.1:11434</text>
+    <text class="ts" x="713" y="136">keep_alive:1h</text>
+
+    <rect class="node" x="798" y="40" width="146" height="110" rx="9"/>
+    <text class="t" x="871" y="70">云端 OpenAI</text>
+    <text class="ts" x="871" y="94">兼容 API /v1</text>
+    <text class="ts" x="871" y="116">base_url + key</text>
+    <text class="ts" x="871" y="136">+ model 三参数</text>
+
+    <rect class="node" x="640" y="230" width="304" height="130" rx="9"/>
+    <text class="t" x="792" y="258">Backend.chat() 255</text>
+    <text class="ts" x="792" y="282">全项目唯一的 LLM 出口</text>
+    <text class="ts" x="792" y="306">OpenAICompatBackend（通吃 /v1 协议）</text>
+    <text class="ts" x="792" y="330">normalize_base_url / normalize_tool_calls</text>
+    <text class="ts" x="792" y="352">失败一律抛 LLMError</text>
+
+    <rect class="node n-warn" x="640" y="395" width="304" height="60" rx="9"/>
+    <text class="t" x="792" y="421">三级兜底配置链</text>
+    <text class="ts" x="792" y="443">请求体 &gt; MVP_* 环境变量 &gt; config.json</text>
+
+    <!-- 边 -->
+    <line class="edge flow" x1="216" y1="80" x2="324" y2="80" marker-end="url(#a1)"/>
+    <text class="ts" x="270" y="70">① POST /api/chat</text>
+
+    <line class="edge flow" x1="330" y1="130" x2="222" y2="130" marker-end="url(#a1)"/>
+    <text class="ts" x="270" y="152">② SSE 事件流回放</text>
+
+    <line class="edge" x1="455" y1="160" x2="455" y2="224" marker-end="url(#a1)"/>
+    <text class="tl" x="463" y="198">③ 开流跑循环</text>
+
+    <line class="edge flow" x1="580" y1="295" x2="634" y2="295" marker-end="url(#a1)"/>
+    <text class="ts" x="607" y="283">④ chat()</text>
+
+    <polyline class="edge" points="700,230 700,156" marker-end="url(#a1)" fill="none"/>
+    <text class="tl" x="708" y="200">⑤ HTTP</text>
+
+    <polyline class="edge" points="886,230 886,156" marker-end="url(#a1)" fill="none"/>
+    <text class="tl" x="894" y="200">⑤ HTTP</text>
+
+    <line class="edge" x1="792" y1="395" x2="792" y2="366" marker-end="url(#a1)"/>
+    <text class="tl" x="800" y="384">兜底默认值</text>
+
+    <line class="edge flow" x1="330" y1="295" x2="222" y2="295" marker-end="url(#a1)"/>
+    <text class="ts" x="276" y="283">⑥ call_tool</text>
+
+    <polyline class="edge-d" points="216,340 260,354 300,354 330,340"
+              marker-end="url(#a1d)" fill="none"/>
+    <text class="ts" x="273" y="376">结果回填 messages</text>
+
+    <line class="edge" x1="116" y1="360" x2="116" y2="389" marker-end="url(#a1)"/>
+    <text class="tl" x="124" y="382">先过沙箱</text>
+  </svg>
+  </div>
+  <p class="cap">图 1 · 全景一图流：浏览器 ⇄ HTTP/SSE ⇄ 循环 ⇄ 模型，工具与沙箱挂在循环下方</p>
+
+  <div class="callout">
+    注意图里<strong>没有 LangChain、没有向量库、没有插件系统</strong>。
+    agent 的全部能力 = 一个 for 循环 + 三个工具 + 一份 system prompt（agent_mvp.py:58）。
+  </div>
+</section>
+
+<!-- ============================ 2 ============================ -->
+<section id="s2">
+  <h2><span class="no">02</span>核心：agent 循环状态机</h2>
+  <p class="lead">整个项目最值钱的 40 行。<code>run_agent()</code>（agent_mvp.py:392）里没有任何「智能」，只有分支。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 560" role="img" aria-label="agent 循环状态机">
+    <defs>
+      <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+      <marker id="a2d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker>
+    </defs>
+
+    <!-- 主链 -->
+    <rect class="node" x="40" y="40" width="170" height="70" rx="9"/>
+    <text class="t" x="125" y="70">进入 run_agent</text>
+    <text class="ts" x="125" y="92">system + user 两条消息</text>
+
+    <rect class="node" x="260" y="40" width="180" height="70" rx="9"/>
+    <text class="t" x="350" y="70">emit llm_call</text>
+    <text class="ts" x="350" y="92">第 N 轮开始</text>
+
+    <rect class="node" x="500" y="40" width="200" height="70" rx="9"/>
+    <text class="t" x="600" y="70">backend.chat()</text>
+    <text class="ts" x="600" y="92">带 TOOL_SPECS 66 问模型</text>
+
+    <rect class="node n-acc" x="760" y="35" width="170" height="80" rx="9"/>
+    <text class="t" x="845" y="68">有 tool_calls？</text>
+    <text class="ts" x="845" y="92">模型要调工具吗</text>
+
+    <!-- 工具链 -->
+    <rect class="node" x="745" y="175" width="190" height="70" rx="9"/>
+    <text class="t" x="840" y="205">解析 args + 执行</text>
+    <text class="ts" x="840" y="227">越界/异常 → 中文字符串</text>
+
+    <rect class="node" x="745" y="290" width="190" height="70" rx="9"/>
+    <text class="t" x="840" y="320">emit tool_call/result</text>
+    <text class="ts" x="840" y="342">role=tool 回填 messages</text>
+
+    <!-- 空内容分支 -->
+    <rect class="node n-warn" x="500" y="190" width="200" height="70" rx="9"/>
+    <text class="t" x="600" y="220">content 为空？</text>
+    <text class="ts" x="600" y="242">既不调工具也不回答</text>
+
+    <rect class="node" x="270" y="190" width="180" height="70" rx="9"/>
+    <text class="t" x="360" y="220">重试 1 次</text>
+    <text class="ts" x="360" y="242">emit note → continue</text>
+
+    <rect class="node n-bad" x="270" y="320" width="180" height="70" rx="9"/>
+    <text class="t" x="360" y="350">连续 2 次空</text>
+    <text class="ts" x="360" y="372">emit error(带 stats)</text>
+
+    <rect class="node n-ok" x="500" y="320" width="200" height="70" rx="9"/>
+    <text class="t" x="600" y="350">emit final(text)</text>
+    <text class="ts" x="600" y="372">带 stats → return</text>
+
+    <rect class="node n-bad" x="745" y="460" width="190" height="70" rx="9"/>
+    <text class="t" x="840" y="490">达到最大轮数 10</text>
+    <text class="ts" x="840" y="512">emit error(带 stats)</text>
+
+    <!-- 边 -->
+    <line class="edge" x1="210" y1="75" x2="254" y2="75" marker-end="url(#a2)"/>
+    <line class="edge" x1="440" y1="75" x2="494" y2="75" marker-end="url(#a2)"/>
+    <line class="edge flow" x1="700" y1="75" x2="754" y2="75" marker-end="url(#a2)"/>
+
+    <line class="edge flow" x1="840" y1="115" x2="840" y2="169" marker-end="url(#a2)"/>
+    <text class="tl" x="850" y="150">是</text>
+
+    <line class="edge flow" x1="840" y1="245" x2="840" y2="284" marker-end="url(#a2)"/>
+
+    <polyline class="edge flow" points="935,325 950,325 950,20 350,20 350,34"
+              marker-end="url(#a2)" fill="none"/>
+    <text class="ts" x="650" y="13">回填完成 → 下一轮重新问模型</text>
+
+    <polyline class="edge" points="790,115 790,150 600,150 600,184"
+              marker-end="url(#a2)" fill="none"/>
+    <text class="ts" x="700" y="143">否</text>
+
+    <line class="edge" x1="500" y1="225" x2="456" y2="225" marker-end="url(#a2)"/>
+    <text class="ts" x="478" y="216">是</text>
+
+    <line class="edge" x1="600" y1="260" x2="600" y2="314" marker-end="url(#a2)"/>
+    <text class="tl" x="608" y="296">否（有内容）</text>
+
+    <line class="edge" x1="360" y1="260" x2="360" y2="314" marker-end="url(#a2)"/>
+    <text class="tl" x="368" y="296">又空</text>
+
+    <line class="edge flow" x1="360" y1="190" x2="360" y2="116" marker-end="url(#a2)"/>
+    <text class="tl" x="368" y="156">重试 continue</text>
+
+    <polyline class="edge-d" points="440,95 470,95 470,495 739,495"
+              marker-end="url(#a2d)" fill="none"/>
+    <text class="tl" x="478" y="470">轮数用尽（&gt;10 轮）</text>
+  </svg>
+  </div>
+  <p class="cap">图 2 · agent 状态机：三个成功/失败出口，两条回边（工具回填、空内容重试）</p>
+
+  <p>三个刻意的分支设计：</p>
+  <table>
+    <tr><th>分支</th><th>为什么这么设计</th></tr>
+    <tr><td><strong>空内容重试 1 次</strong>（agent_mvp.py:443）</td>
+        <td>模型偶发「既不调工具也不说话」会让整个任务失败；先发 <code>note</code> 提示再重试一次，连续两次才报错。</td></tr>
+    <tr><td><strong>工具失败转字符串</strong></td>
+        <td>路径越界、未知工具、内部异常全部变成中文字符串回给模型——模型看到错误可以换参数重试，而不是杀死循环。</td></tr>
+    <tr><td><strong>stats 在 final 和 error 都带</strong></td>
+        <td>失败了顶栏也要显示「跑了几轮、用了多少 token」，否则排障时什么都看不到。</td></tr>
+  </table>
+
+  <p>核心循环的真实代码（<code>agent_mvp.py:403</code> 起，节选）：</p>
+<pre><code><span class="c-key">for</span> turn <span class="c-key">in</span> range(1, MAX_TURNS + 1):          <span class="c-com"># ① 最多 10 轮</span>
+    emit(<span class="c-str">"step"</span>, {<span class="c-str">"type"</span>: <span class="c-str">"llm_call"</span>, <span class="c-str">"turn"</span>: turn, <span class="c-str">"model"</span>: backend.model})
+    resp = backend.chat(messages, TOOL_SPECS)    <span class="c-com"># ② 带着工具清单问 LLM</span>
+    <span class="c-key">if</span> resp[<span class="c-str">"tool_calls"</span>]:                      <span class="c-com"># ③ 它要调工具</span>
+        messages.append({<span class="c-str">"role"</span>: <span class="c-str">"assistant"</span>, <span class="c-str">"tool_calls"</span>: resp[<span class="c-str">"tool_calls"</span>], ...})
+        <span class="c-key">for</span> tc <span class="c-key">in</span> resp[<span class="c-str">"tool_calls"</span>]:
+            result = call_tool(name, args)        <span class="c-com"># ④ 本机沙箱内执行</span>
+            messages.append({<span class="c-str">"role"</span>: <span class="c-str">"tool"</span>, <span class="c-str">"content"</span>: result, ...})
+        <span class="c-key">continue</span>                                 <span class="c-com"># ⑤ 结果塞回对话，回到 ②</span>
+    <span class="c-key">if</span> <span class="c-key">not</span> (resp[<span class="c-str">"content"</span>] <span class="c-key">or</span> <span class="c-str">""</span>).strip():   <span class="c-com"># 空内容 → 重试 1 次</span>
+        ...
+    emit(<span class="c-str">"final"</span>, {<span class="c-str">"text"</span>: resp[<span class="c-str">"content"</span>], <span class="c-str">"stats"</span>: dict(stats)})   <span class="c-com"># 不调工具 = 答案</span>
+    <span class="c-key">return</span></code></pre>
+
+  <div class="callout ok">
+    <strong>这就是 agent 的全部：</strong>「让 LLM 决定下一步」在代码上等于
+    <code>if resp["tool_calls"]</code>。所谓推理、规划、反思，都只是模型在返回体里填的
+    <code>tool_calls</code> 或 <code>content</code> 而已。
+  </div>
+</section>
+
+<!-- ============================ 3 ============================ -->
+<section id="s3">
+  <h2><span class="no">03</span>数据流：一次请求的六步</h2>
+  <p class="lead">图 1 是「静态结构」，这里按时间顺序走一遍：<strong>谁先动、失败在哪停、流往哪流</strong>。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 640" role="img" aria-label="六步数据流泳道图">
+    <defs>
+      <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+    </defs>
+
+    <rect class="lane" x="40" y="40" width="410" height="44" rx="8"/>
+    <text class="t" x="245" y="68">浏览器（INDEX_HTML 461）</text>
+    <rect class="lane" x="510" y="40" width="410" height="44" rx="8"/>
+    <text class="t" x="715" y="68">服务端 127.0.0.1:8899</text>
+
+    <rect class="node" x="40" y="110" width="410" height="96" rx="9"/>
+    <text class="t" x="245" y="142">① send() 组包 POST</text>
+    <text class="ts" x="245" y="166">{message, backend}，backend 只带类型 + 表单三格</text>
+    <text class="ts" x="245" y="188">key 只在内存 apiKeyMem（596）</text>
+
+    <rect class="node n-warn" x="510" y="110" width="410" height="96" rx="9"/>
+    <text class="t" x="715" y="142">② do_POST 进门前校验（684）</text>
+    <text class="ts" x="715" y="166">消息为空 / body 不是 JSON / build_backend 失败</text>
+    <text class="ts" x="715" y="188">→ 400 application/json（此时还没开流）</text>
+
+    <rect class="node" x="510" y="246" width="410" height="96" rx="9"/>
+    <text class="t" x="715" y="278">③ 开流：200 text/event-stream</text>
+    <text class="ts" x="715" y="302">Cache-Control: no-cache · Connection: close</text>
+    <text class="ts" x="715" y="324">定义 emit(event, data) 逐帧写 + flush（715）</text>
+
+    <rect class="node n-acc" x="510" y="382" width="410" height="110" rx="9"/>
+    <text class="t" x="715" y="414">④ run_agent 逐步 emit（392）</text>
+    <text class="ts" x="715" y="438">llm_call → reasoning → tool_call → tool_result …</text>
+    <text class="ts" x="715" y="460">最终 emit final（带 stats）或 error（带 stats）</text>
+    <text class="ts" x="715" y="482">失败路径 BrokenPipe 直接静默返回</text>
+
+    <rect class="node" x="510" y="522" width="410" height="96" rx="9"/>
+    <text class="t" x="715" y="554">⑤ finally 必发 done</text>
+    <text class="ts" x="715" y="578">浏览器据此解锁发送按钮</text>
+    <text class="ts" x="715" y="600">HTTP/1.0 靠连接关闭定界（637）</text>
+
+    <rect class="node n-ok" x="40" y="522" width="410" height="96" rx="9"/>
+    <text class="t" x="245" y="554">⑥ 切帧 → 渲染时间线</text>
+    <text class="ts" x="245" y="578">按 \n\n 切帧 → 剥 "data: " → JSON.parse</text>
+    <text class="ts" x="245" y="600">handle() 576 分发，内容先过 esc() 567</text>
+
+    <line class="edge flow" x1="450" y1="158" x2="504" y2="158" marker-end="url(#a3)"/>
+    <line class="edge" x1="715" y1="206" x2="715" y2="240" marker-end="url(#a3)"/>
+    <line class="edge flow" x1="715" y1="342" x2="715" y2="376" marker-end="url(#a3)"/>
+    <line class="edge flow" x1="715" y1="492" x2="715" y2="516" marker-end="url(#a3)"/>
+    <line class="edge flow" x1="510" y1="570" x2="456" y2="570" marker-end="url(#a3)"/>
+  </svg>
+  </div>
+  <p class="cap">图 3 · 泳道图：② 是唯一的「提前下车口」，③④⑤ 期间 SSE 帧持续回流到 ⑥</p>
+
+  <div class="callout warn">
+    <strong>两段式错误是刻意设计：</strong>「缺 key」这类<strong>进门前就能发现</strong>的错误，
+    走普通 400 JSON（浏览器弹红色气泡）；只有真正开跑才切成事件流。
+    浏览器靠响应的 <code>content-type</code> 判断走哪条渲染分支——
+    既避免了「先开流再报错」的半截时间线，也让 curl 排障时一眼看到错误原因。
+  </div>
+</section>
+
+<!-- ============================ 4 ============================ -->
+<section id="s4">
+  <h2><span class="no">04</span>协议：SSE 帧长什么样</h2>
+  <p class="lead">没有 WebSocket、没有自定义二进制协议——就是 HTTP 响应体里连续写 JSON 行。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 210" role="img" aria-label="SSE 帧结构解剖">
+    <rect class="node" x="40" y="70" width="880" height="64" rx="8"/>
+    <text x="60" y="108" fill="#a5d6ff"
+          style="font-family:ui-monospace,Menlo,monospace;font-size:13.5px">
+      data: {"event":"step","data":{"type":"tool_call","turn":1,"name":"read_file"}}</text>
+    <text x="60" y="130" fill="#8b949e"
+          style="font-family:ui-monospace,Menlo,monospace;font-size:13.5px">
+      （后面跟 \n\n，帧结束）</text>
+
+    <line class="edge-d" x1="86" y1="66" x2="86" y2="52" marker-end="url(#a4)"/>
+    <text class="tl" x="94" y="50">① 固定前缀 "data: "（SSE 规范要求）</text>
+
+    <line class="edge-d" x1="470" y1="66" x2="470" y2="52" marker-end="url(#a4)"/>
+    <text class="tl" x="478" y="50">② 一个 JSON 对象：{event, data}</text>
+
+    <line class="edge-d" x1="240" y1="138" x2="240" y2="162" marker-end="url(#a4)"/>
+    <text class="tl" x="248" y="176">③ 帧之间用空行分隔，浏览器按 \n\n 切</text>
+
+    <defs>
+      <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker>
+    </defs>
+  </svg>
+  </div>
+  <p class="cap">图 4 · 一帧 = <code>data: &lt;json&gt;\n\n</code>，服务端写完立刻 flush，所以页面「逐步长出」</p>
+
+  <p>一次典型成功流的帧序（实测 12 个 step）：</p>
+<pre><code>step{llm_call} → step{reasoning} → step{tool_call} → step{tool_result}   ← 3 轮 ×4
+  → final{text, stats:{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}}
+  → done{}</code></pre>
+
+  <table>
+    <tr><th>event</th><th>data 关键字段</th><th>含义</th></tr>
+    <tr><td><code>step</code></td><td><code>type:"llm_call"</code> · turn · model</td><td>第 N 轮开始调模型</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"reasoning"</code> · text（≤800 字）</td><td>思考模型的推理片段</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"tool_call"</code> · name · args</td><td>模型要调工具（args 解析失败塞 <code>{"_raw":…}</code>）</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"tool_result"</code> · text（≤1200 字）</td><td>工具返回：<strong>全量进上下文</strong>，时间线只显示截断版</td></tr>
+    <tr><td><code>step</code></td><td><code>type:"note"</code> · text</td><td>提示（如「空内容重试一次」）</td></tr>
+    <tr><td><code>final</code></td><td>text · stats</td><td>最终答案 + 统计，顶栏指标由此填充</td></tr>
+    <tr><td><code>error</code></td><td>message · stats?</td><td>LLM 错误 / 连续空内容 / 达到最大轮数</td></tr>
+    <tr><td><code>done</code></td><td><code>{}</code></td><td>流结束（<code>finally</code> 必发），浏览器据此解锁按钮</td></tr>
+  </table>
+
+  <p class="cap" style="text-align:left">关键认知：<strong>模型的思考、工具的参数、工具的结果，都是「可观测性」而不是装饰</strong>——
+  没有时间线就调不动 agent（这也是本项目叫「原理验证」的原因：把黑盒拆给你看）。</p>
+</section>
+
+<!-- ============================ 5 ============================ -->
+<section id="s5">
+  <h2><span class="no">05</span>配置：三级兜底与 key 边界</h2>
+  <p class="lead">三个字段（base_url / model / api_key）<strong>各自独立</strong>逐级下落，取到即停。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 470" role="img" aria-label="三级配置兜底漏斗">
+    <defs>
+      <marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+      <marker id="a5r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#f85149"/></marker>
+    </defs>
+
+    <!-- 列标题 -->
+    <text class="t" x="175" y="42">base_url</text>
+    <text class="t" x="480" y="42">model</text>
+    <text class="t" x="785" y="42">api_key</text>
+
+    <!-- 第1级 请求体 -->
+    <rect class="node n-acc" x="40" y="60" width="270" height="76" rx="9"/>
+    <text class="t" x="175" y="90">① 请求体</text>
+    <text class="ts" x="175" y="114">backend.base_url（UI 输入框）</text>
+
+    <rect class="node n-acc" x="345" y="60" width="270" height="76" rx="9"/>
+    <text class="t" x="480" y="90">① 请求体</text>
+    <text class="ts" x="480" y="114">backend.model（UI 输入框）</text>
+
+    <rect class="node n-acc" x="650" y="60" width="270" height="76" rx="9"/>
+    <text class="t" x="785" y="90">① 请求体</text>
+    <text class="ts" x="785" y="114">backend.api_key（只进这一次请求）</text>
+
+    <!-- 第2级 环境变量 -->
+    <rect class="node" x="40" y="176" width="270" height="76" rx="9"/>
+    <text class="t" x="175" y="206">② 环境变量</text>
+    <text class="ts" x="175" y="230">MVP_BASE_URL</text>
+
+    <rect class="node" x="345" y="176" width="270" height="76" rx="9"/>
+    <text class="t" x="480" y="206">② 环境变量</text>
+    <text class="ts" x="480" y="230">MVP_MODEL</text>
+
+    <rect class="node" x="650" y="176" width="270" height="76" rx="9"/>
+    <text class="t" x="785" y="206">② 环境变量</text>
+    <text class="ts" x="785" y="230">MVP_API_KEY（可不设）</text>
+
+    <!-- 第3级 config.json -->
+    <rect class="node n-warn" x="40" y="292" width="270" height="76" rx="9"/>
+    <text class="t" x="175" y="322">③ config.json</text>
+    <text class="ts" x="175" y="346">providers[x].baseURL</text>
+
+    <rect class="node n-warn" x="345" y="292" width="270" height="76" rx="9"/>
+    <text class="t" x="480" y="322">③ config.json</text>
+    <text class="ts" x="480" y="346">models[] 中 current:true 的 id</text>
+
+    <rect class="node n-warn" x="650" y="292" width="270" height="76" rx="9"/>
+    <text class="t" x="785" y="322">③ config.json</text>
+    <text class="ts" x="785" y="346">只给变量名 apiKeyEnv → os.environ 取值</text>
+
+    <!-- 全空 -->
+    <rect class="node n-bad" x="40" y="410" width="880" height="50" rx="9"/>
+    <text class="t" x="480" y="441">三级全空 → 400 JSON：「缺少 api_key / base_url 或 model」（文案指明每一级去处）</text>
+
+    <!-- 箭头 -->
+    <line class="edge flow" x1="175" y1="136" x2="175" y2="170" marker-end="url(#a5)"/>
+    <line class="edge flow" x1="175" y1="252" x2="175" y2="286" marker-end="url(#a5)"/>
+    <line class="edge flow" x1="480" y1="136" x2="480" y2="170" marker-end="url(#a5)"/>
+    <line class="edge flow" x1="480" y1="252" x2="480" y2="286" marker-end="url(#a5)"/>
+    <line class="edge flow" x1="785" y1="136" x2="785" y2="170" marker-end="url(#a5)"/>
+    <line class="edge flow" x1="785" y1="252" x2="785" y2="286" marker-end="url(#a5)"/>
+    <line class="edge" x1="175" y1="368" x2="175" y2="404" marker-end="url(#a5r)"/>
+    <line class="edge" x1="480" y1="368" x2="480" y2="404" marker-end="url(#a5r)"/>
+    <line class="edge" x1="785" y1="368" x2="785" y2="404" marker-end="url(#a5r)"/>
+
+    <text class="ts" x="300" y="158">取到即停</text>
+    <text class="ts" x="605" y="158">取到即停</text>
+    <text class="ts" x="905" y="158">取到即停</text>
+  </svg>
+  </div>
+  <p class="cap">图 5 · 三级兜底（build_backend，agent_mvp.py:255）：UI &gt; 环境变量 &gt; config.json</p>
+
+  <div class="grid2">
+    <div>
+      <p><strong>config.json 是什么？</strong></p>
+      <p>本机所用模型的<strong>非敏感参数快照</strong>：provider、baseURL、模型 id、以及
+      <strong>key 该从哪个环境变量取</strong>（<code>apiKeyEnv: "DEMO_API_KEY"</code>，
+      存的是<strong>变量名不是值</strong>）。加载逻辑见 <code>load_local_config()</code>（agent_mvp.py:117）。</p>
+      <p>它是<strong>可选增强</strong>：文件缺失 / JSON 损坏 / 结构不对，一律降级成
+      <code>loaded:false + error</code>，绝不抛异常、绝不影响启动。</p>
+    </div>
+    <div>
+      <p><strong>key 的完整边界（6 条）</strong></p>
+      <ol style="font-size:14.5px;color:#cfd9e4;padding-left:20px;margin:8px 0">
+        <li>浏览器：只在内存 <code>apiKeyMem</code>，<strong>localStorage 永不记 key</strong></li>
+        <li>网络：只出现在<strong>那一次</strong> POST 请求体里</li>
+        <li>服务端：不落盘、不写数据库</li>
+        <li>服务端：<code>log_message</code> 整体关掉（agent_mvp.py:639），<strong>不打任何访问日志</strong></li>
+        <li>config.json：只存环境变量<strong>名</strong></li>
+        <li>/api/health 与启动打印：只回/只印变量名</li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ 6 ============================ -->
+<section id="s6">
+  <h2><span class="no">06</span>安全：路径沙箱与资源上限</h2>
+  <p class="lead">模型能「操作你的电脑」听起来很吓人——前提是它<strong>只能读、只能在指定目录里读</strong>。</p>
+
+  <div class="svgwrap">
+  <svg viewBox="0 0 960 340" role="img" aria-label="路径沙箱 _resolve 流程">
+    <defs>
+      <marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0,0 L10,5 L0,10 z" fill="#58a6ff"/></marker>
+    </defs>
+
+    <rect class="node" x="30" y="140" width="130" height="70" rx="9"/>
+    <text class="t" x="95" y="168">工具传入 path</text>
+    <text class="ts" x="95" y="190">例: ../../etc/passwd</text>
+
+    <rect class="node" x="190" y="140" width="150" height="70" rx="9"/>
+    <text class="t" x="265" y="168">拼接</text>
+    <text class="ts" x="265" y="190">绝对路径直接用，否则 DATA_DIR / path</text>
+
+    <rect class="node n-acc" x="375" y="140" width="150" height="70" rx="9"/>
+    <text class="t" x="450" y="168">resolve()</text>
+    <text class="ts" x="450" y="190">把 ../ 与符号链接全展开</text>
+
+    <rect class="node n-acc" x="560" y="140" width="195" height="70" rx="9"/>
+    <text class="t" x="657" y="168">在 DATA_DIR 内？</text>
+    <text class="ts" x="657" y="190">cand == DATA_DIR 或在其 parents 中</text>
+
+    <rect class="node n-ok" x="790" y="55" width="150" height="85" rx="9"/>
+    <text class="t" x="865" y="85">允许</text>
+    <text class="ts" x="865" y="107">返回 Path 交给工具</text>
+    <text class="ts" x="865" y="127">只读：列 / 读 / 搜</text>
+
+    <rect class="node n-bad" x="790" y="215" width="150" height="85" rx="9"/>
+    <text class="t" x="865" y="243">越界</text>
+    <text class="ts" x="865" y="265">PermissionError</text>
+    <text class="ts" x="865" y="287">call_tool 转字符串回模型</text>
+
+    <line class="edge" x1="160" y1="175" x2="184" y2="175" marker-end="url(#a6)"/>
+    <line class="edge" x1="340" y1="175" x2="369" y2="175" marker-end="url(#a6)"/>
+    <line class="edge flow" x1="525" y1="175" x2="554" y2="175" marker-end="url(#a6)"/>
+    <polyline class="edge" points="755,175 772,175 772,110 784,110" marker-end="url(#a6)" fill="none"/>
+    <polyline class="edge" points="755,175 772,175 772,250 784,250" marker-end="url(#a6)" fill="none"/>
+    <text class="ts" x="812" y="47">✓</text>
+    <text class="ts" x="812" y="207">✗</text>
+  </svg>
+  </div>
+  <p class="cap">图 6 · <code>_resolve()</code>（agent_mvp.py:287）：<strong>先 resolve 再比对</strong>——顺序反了就会被 <code>../../</code> 绕过</p>
+
+<pre><code><span class="c-key">def</span> _resolve(path: <span class="c-key">str</span>) -&gt; Path:
+    raw = (path <span class="c-key">or</span> <span class="c-str">"."</span>).strip() <span class="c-key">or</span> <span class="c-str">"."</span>
+    p = Path(raw)
+    cand = (p <span class="c-key">if</span> p.is_absolute() <span class="c-key">else</span> (DATA_DIR / p)).resolve()
+    <span class="c-key">if</span> cand != DATA_DIR <span class="c-key">and</span> DATA_DIR <span class="c-key">not in</span> cand.parents:
+        <span class="c-key">raise</span> PermissionError(<span class="c-str">"路径越界（沙箱仅允许 %s 内）：%s"</span> % (DATA_DIR, path))
+    <span class="c-key">return</span> cand</code></pre>
+
+  <p>三道防线叠在一起：<strong>只读工具</strong>（没有 write/rm/exec）+ <strong>路径沙箱</strong> + <strong>资源上限</strong>：</p>
+  <table>
+    <tr><th>位置</th><th>上限</th><th>为什么</th></tr>
+    <tr><td>agent 循环</td><td>10 轮（<code>MAX_TURNS</code>）</td><td>防无限工具调用烧钱</td></tr>
+    <tr><td>单次 LLM 调用</td><td>300s（<code>LLM_TIMEOUT</code>）</td><td>冷启动 + 慢生成，120s 会误杀（真踩过）</td></tr>
+    <tr><td><code>read_file</code></td><td>8000 字符（<code>MAX_TOOL_RESULT</code>）</td><td>防单文件灌爆上下文</td></tr>
+    <tr><td>时间线展示</td><td>reasoning ≤800 / tool_result ≤1200</td><td>UI 不刷屏（上下文里仍是全量）</td></tr>
+    <tr><td><code>search_files</code></td><td>50 条命中 / 扫 3000 文件 / 跳过 &gt;2MB 文件</td><td>防一次正则扫全盘</td></tr>
+    <tr><td><code>list_dir</code></td><td>200 项</td><td>防长目录刷屏</td></tr>
+    <tr><td>跳过目录</td><td><code>SKIP_DIRS</code> 7 项：.git node_modules .venv dist build __pycache__ .next</td><td>不进噪声目录</td></tr>
+  </table>
+
+  <div class="callout warn">
+    <strong>已知边界（文档里明写，不藏）：</strong><code>POST /api/chat</code> 没有鉴权、不校验 Origin。
+    同机进程或恶意网页（<code>no-cors</code> + 简单请求）可以<strong>触发一次 agent 运行</strong>，
+    影响仅限<strong>消耗你的模型额度</strong>——响应是跨域不可读的 SSE，工具全只读，
+    <strong>数据读不走</strong>。暴露到局域网前必须先加 Origin/token 校验。
+  </div>
+</section>
+
+<!-- ============================ 7 ============================ -->
+<section id="s7">
+  <h2><span class="no">07</span>对照：源码地图</h2>
+  <p class="lead">读完图直接去源码里找：769 行分成 8 段，每段一个职责。</p>
+
+  <table>
+    <tr><th>行</th><th>段落</th><th>关键符号</th></tr>
+    <tr><td><code>39–112</code></td><td>配置</td><td>HOST / PORT_DEFAULT / DATA_DIR / MAX_TURNS / LLM_TIMEOUT / 截断上限 / OLLAMA / SYSTEM_PROMPT 58 / TOOL_SPECS 66 / SKIP_DIRS 110</td></tr>
+    <tr><td><code>114–154</code></td><td>本地配置</td><td>CONFIG_PATH（可用 <code>MVP_CONFIG</code> 覆盖）、<code>load_local_config()</code> 117</td></tr>
+    <tr><td><code>156–284</code></td><td>后端</td><td>LLMError / OpenAICompatBackend / normalize_tool_calls 239 / <code>build_backend()</code> 255</td></tr>
+    <tr><td><code>286–389</code></td><td>沙箱工具</td><td><code>_resolve()</code> 287 / list_dir / read_file / search_files / TOOL_FUNCS 372</td></tr>
+    <tr><td><code>391–458</code></td><td>Agent 循环</td><td><code>run_agent()</code> 392 · 空内容重试 443 · 轮数用尽报错 457</td></tr>
+    <tr><td><code>461–630</code></td><td>内嵌 UI</td><td>INDEX_HTML 461 · esc() 567 · handle() 576 · send() 596</td></tr>
+    <tr><td><code>632–739</code></td><td>HTTP 服务</td><td>Handler 632 · protocol_version 637 · log_message 639 · do_GET 663 · do_POST 684 · emit 715</td></tr>
+    <tr><td><code>741–769</code></td><td>入口</td><td>main() 741（端口 / 自动开浏览器 / 启动打印 config 加载结果）</td></tr>
+  </table>
+
+  <p>配套文档（都与上表行号一致）：</p>
+  <p style="font-size:15px">
+    <a href="README.md">README.md</a> ·
+    <a href="docs/ARCHITECTURE.md">ARCHITECTURE</a> ·
+    <a href="docs/API.md">API</a> ·
+    <a href="docs/CONFIG.md">CONFIG</a> ·
+    <a href="docs/SECURITY.md">SECURITY</a> ·
+    <a href="docs/RUNBOOK.md">RUNBOOK</a> ·
+    <a href="docs/EXTENDING.md">EXTENDING</a>
+  </p>
+</section>
+
+<!-- ============================ 8 ============================ -->
+<section id="s8">
+  <h2><span class="no">08</span>收束：三个「真坑」</h2>
+  <p class="lead">面试讲原理不加分，讲踩坑才加分。这三件事是这个 769 行项目里真正被咬过的地方。</p>
+
+  <div class="grid2">
+    <div class="callout warn">
+      <strong>① 时序坑：模型冷启动</strong><br>
+      第一版超时 120s，smoke test 直接 ReadTimeout。根因：Ollama 空闲 5 分钟卸载模型，
+      冷加载 19GB 要 <strong>~69s</strong>，再叠加思考模型 ~5 tok/s 慢生成。<br>
+      解法：请求体加 <code>keep_alive:"1h"</code>（仅 Ollama；第三方 API 不认识该字段）+ 超时 300s。
+    </div>
+    <div class="callout warn">
+      <strong>② 排障坑：端口被占</strong><br>
+      默认 8765 被本机另一个 Python 服务占了，curl 回来才发现是别人的目录列表页。<br>
+      解法：默认改 8899，且<strong>健康检查先打 <code>/api/health</code></strong>——
+      不然「页面能开」根本不能证明是本项目在跑。
+    </div>
+    <div class="callout warn">
+      <strong>③ 安全坑：key 会顺着日志溜走</strong><br>
+      SSE 的 POST 请求体里带 key，而 Python 默认访问日志会记录请求行。<br>
+      解法：<code>log_message()</code> 整体覆盖成 <code>pass</code>；
+      同理 localStorage 只记 base_url/model，config.json 只记环境变量名。
+    </div>
+    <div class="callout ok">
+      <strong>一句话总结</strong><br>
+      agent 的本质 = <strong>LLM 决定下一步 + 工具执行 + 结果回填</strong> 的状态机；
+      工程上真正的坑不在那个 for 循环，而在<strong>资源时序</strong>、<strong>安全边界</strong>
+      和<strong>可观测性</strong>。
+    </div>
+  </div>
+</section>
+
+<footer>
+  ai-agent-mvp · 单文件本地 Web Agent（原理验证型）· 源码 <code>agent_mvp.py</code> 769 行 ·
+  本页零外部依赖，全部 SVG 内联；行号锚点与源码逐条核对过，改代码后请同步更新。
+</footer>
+
+</div>
+</body>
+</html>

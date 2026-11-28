@@ -1,0 +1,31 @@
+{
+  "_comment": "示例配置：只存非敏感参数（provider/baseURL/apiKeyEnv），API key 一律走环境变量不落盘。复制本文件改成你自己的 provider 即可。",
+  "default": {
+    "provider": "deepseek",
+    "model": "deepseek-chat"
+  },
+  "providers": {
+    "deepseek": {
+      "display_name": "DeepSeek",
+      "api": "openai-completions",
+      "baseURL": "https://api.deepseek.com/v1",
+      "apiKeyEnv": "DEMO_API_KEY",
+      "models": [
+        {
+          "id": "deepseek-chat",
+          "name": "deepseek-chat",
+          "contextWindow": 128000,
+          "input": ["text"],
+          "current": true
+        },
+        {
+          "id": "deepseek-reasoner",
+          "name": "deepseek-reasoner",
+          "contextWindow": 128000,
+          "input": ["text"],
+          "current": false
+        }
+      ]
+    }
+  }
+}
