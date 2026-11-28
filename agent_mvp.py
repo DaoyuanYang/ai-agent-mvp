@@ -25,8 +25,10 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import traceback
+import uuid
 import warnings
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -57,6 +59,13 @@ MAX_LIST_ENTRIES = 200          # list_dir 单次返回上限（项）
 QUIET = os.environ.get("MVP_QUIET") == "1"   # 1 = 静默访问日志
 OUTPUT_DIRNAME = "output"     # 写沙箱：write_file 只允许写 <DATA_DIR>/output/
 MAX_WRITE_BYTES = 200_000     # write_file 单次写入上限（字节）
+# 会话持久化：每会话一个 JSON 文件（不放 DATA_DIR 内，避免被 search_files 检索到）
+SESSIONS_DIR = Path(
+    os.environ.get("MVP_SESSIONS_DIR", str(Path(__file__).with_name("sessions")))
+).expanduser().resolve()
+MAX_SESSIONS = 50              # 保留最近 50 个会话，超出 prune 最旧
+MAX_MESSAGES = 500             # 单会话消息硬上限（丢最旧，按 user 边界裁）
+LLM_WINDOW = 40                # 每次请求只喂给 LLM 最近 40 条（user 边界裁剪）
 
 OLLAMA = {
     "base_url": os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1"),
@@ -458,13 +467,137 @@ def call_tool(name, args):
         return "工具异常：%s: %s" % (type(e).__name__, e)
 
 
+# ---------------------------------------------------------------- 会话持久化
+class SessionStore:
+    """会话存储：每会话一个 JSON 文件，原子写，per-session 锁。
+
+    设计要点（业务真用：刷新不丢、多会话不串味）：
+    - JSON 文件是唯一事实源；内存不做缓存，每次直接读盘（文件小，够快）
+    - save() = 写临时文件 + rename，断电/异常不留半截 JSON
+    - lock(sid)：同会话的两次 POST 串行，不同会话并行
+    - 持久化保存全量 messages；LLM 视角由 messages_for_llm() 裁窗口
+    - 会话文件放 SESSIONS_DIR（默认脚本旁 sessions/，.gitignore 已排除）
+    """
+
+    def __init__(self, root: Path = None):
+        self.root = Path(root) if root else SESSIONS_DIR
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._locks = {}
+        self._locks_guard = threading.Lock()
+
+    # ---- 基础 CRUD
+    def _path(self, sid: str) -> Path:
+        # sid 只允许白名单字符，杜绝路径穿越
+        if not re.fullmatch(r"s_[0-9a-z_]+", sid or ""):
+            raise KeyError("非法会话 id")
+        return self.root / (sid + ".json")
+
+    def lock(self, sid: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(sid, threading.Lock())
+
+    def create(self, first_user_msg: str) -> dict:
+        now = time.strftime("%Y-%m-%dT%H:%M:%S+08:00")
+        sess = {
+            "id": "s_%s_%s" % (time.strftime("%Y%m%d_%H%M%S"), uuid.uuid4().hex[:6]),
+            "title": (first_user_msg or "新会话").strip().replace("\n", " ")[:40],
+            "created_at": now,
+            "updated_at": now,
+            "messages": [],
+            "runs": [],
+        }
+        self.save(sess)
+        return sess
+
+    def get(self, sid: str) -> dict:
+        try:
+            p = self._path(sid)
+        except KeyError:
+            return None
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def list(self) -> list:
+        """会话摘要，按 updated_at 倒序。坏文件跳过。"""
+        out = []
+        for p in self.root.glob("*.json"):
+            try:
+                s = json.loads(p.read_text(encoding="utf-8"))
+                out.append({"id": s["id"], "title": s.get("title", ""),
+                            "updated_at": s.get("updated_at", ""),
+                            "msg_count": len(s.get("messages", []))})
+            except (OSError, ValueError, KeyError):
+                continue
+        out.sort(key=lambda s: s["updated_at"], reverse=True)
+        return out
+
+    def delete(self, sid: str) -> bool:
+        try:
+            p = self._path(sid)
+        except KeyError:
+            return False
+        if not p.is_file():
+            return False
+        p.unlink()
+        with self._locks_guard:
+            self._locks.pop(sid, None)
+        return True
+
+    def save(self, sess: dict) -> None:
+        """原子写：临时文件 + rename。调用方需已持 lock(sid)（或单线程）。"""
+        sess["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S+08:00")
+        p = self._path(sess["id"])
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(sess, ensure_ascii=False, indent=1),
+                       encoding="utf-8")
+        tmp.replace(p)
+
+    def prune(self) -> None:
+        """启动时把会话数裁到 MAX_SESSIONS（丢最旧）。"""
+        items = self.list()
+        for s in items[MAX_SESSIONS:]:
+            self.delete(s["id"])
+
+    # ---- LLM 视角裁剪
+    def messages_for_llm(self, sess: dict) -> list:
+        """system + 最近 LLM_WINDOW 条，且只在 user 消息边界裁——
+        绝不把 assistant(tool_calls) 与它的 tool 结果拆开（拆了协议就坏）。"""
+        msgs = list(sess.get("messages") or [])
+        if len(msgs) > LLM_WINDOW:
+            msgs = msgs[-LLM_WINDOW:]
+            while msgs and msgs[0].get("role") != "user":
+                msgs.pop(0)
+        return msgs
+
+    @staticmethod
+    def trim_messages(msgs: list, maxn: int = MAX_MESSAGES) -> list:
+        """按 user 边界从头丢，保证不残留孤儿 tool 消息。"""
+        while len(msgs) > maxn and msgs:
+            msgs.pop(0)
+        while msgs and msgs[0].get("role") != "user":
+            msgs.pop(0)
+        return msgs
+
+
 # ---------------------------------------------------------------- Agent 循环（核心）
-def run_agent(user_msg: str, backend, emit):
-    """最小 agent 循环。emit(event: str, data: dict) 把每一步推给 UI。"""
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_msg},
-    ]
+def run_agent(user_msg: str, backend, emit, *, history=None, on_persist=None):
+    """最小 agent 循环。emit(event, data) 把每一步推给 UI。
+
+    history: 之前会话的 messages（OpenAI 形状，已由 SessionStore 裁好窗口）；
+    on_persist: 每 append 一条消息就回调一次（Handler 用它写盘）——
+    run_agent 本身不依赖 SessionStore，依赖方向保持 HTTP → 循环 → 后端/工具。
+    """
+    def persist(msg):
+        if on_persist:
+            on_persist(msg)
+
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    messages.extend(history or [])
+    user_msg_obj = {"role": "user", "content": user_msg}
+    messages.append(user_msg_obj)
+    persist(user_msg_obj)
     stats = {"turns": 0, "tool_calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
              "model": backend.model}
     t0 = time.time()
@@ -483,11 +616,13 @@ def run_agent(user_msg: str, backend, emit):
 
         if resp["tool_calls"]:
             empty_retries = 0
-            messages.append({
+            assistant_msg = {
                 "role": "assistant",
                 "content": resp["content"] or "",
                 "tool_calls": resp["tool_calls"],
-            })
+            }
+            messages.append(assistant_msg)
+            persist(assistant_msg)
             for tc in resp["tool_calls"]:
                 fn = tc.get("function", {})
                 name = fn.get("name", "")
@@ -504,24 +639,28 @@ def run_agent(user_msg: str, backend, emit):
                     stats["tool_calls"] += 1
                     emit("step", {"type": "tool_result", "turn": turn, "name": name,
                                   "text": err})
-                    messages.append({
+                    tool_msg = {
                         "role": "tool",
                         "tool_call_id": tc.get("id", ""),
                         "name": name,
                         "content": err,
-                    })
+                    }
+                    messages.append(tool_msg)
+                    persist(tool_msg)
                     continue
                 emit("step", {"type": "tool_call", "turn": turn, "name": name, "args": args})
                 result = call_tool(name, args)
                 stats["tool_calls"] += 1
                 emit("step", {"type": "tool_result", "turn": turn, "name": name,
                               "text": result[:MAX_TOOL_RESULT_SHOW]})
-                messages.append({
+                tool_msg = {
                     "role": "tool",
                     "tool_call_id": tc.get("id", ""),
                     "name": name,
                     "content": result,
-                })
+                }
+                messages.append(tool_msg)
+                persist(tool_msg)
             continue
 
         if not (resp["content"] or "").strip():
@@ -536,6 +675,8 @@ def run_agent(user_msg: str, backend, emit):
             return
 
         stats["elapsed"] = round(time.time() - t0, 1)
+        final_msg = {"role": "assistant", "content": resp["content"]}
+        persist(final_msg)
         emit("final", {"text": resp["content"], "stats": dict(stats)})
         return
 
@@ -549,10 +690,14 @@ STATIC_DIR = Path(__file__).with_name("static")
 STATIC_FILES = {"index.html": "text/html; charset=utf-8",
                 "app.js": "application/javascript; charset=utf-8"}
 
-class Handler(BaseHTTPRequestHandler):
-    """单页应用 HTTP 服务：GET 出 HTML/健康检查，POST /api/chat 出 SSE 事件流。
+# 全局会话存储（测试用 mock.patch.object(agent_mvp, "STORE", …) 换成临时目录）
+STORE = SessionStore()
 
-    刻意不用框架：路由就三个 if，把「请求进来 → 跑 agent → 事件流回去」这条主干裸露出来。
+
+class Handler(BaseHTTPRequestHandler):
+    """单页应用 HTTP 服务：静态文件 + 健康检查 + 会话 CRUD + POST /api/chat 出 SSE。
+
+    刻意不用框架：路由就几个 if，把「请求进来 → 跑 agent → 事件流回去」这条主干裸露出来。
     """
     protocol_version = "HTTP/1.0"  # SSE 用连接关闭定界，免手工 chunked
 
@@ -599,7 +744,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- GET
     def do_GET(self):
-        """`/` `/app.js` → static/ 静态文件；`/api/health` → 本服务 + Ollama 存活探测。"""
+        """静态文件 / 健康检查 / 会话查询。"""
         path = self.path.split("?")[0]
         name = {"/": "index.html", "/index.html": "index.html",
                 "/app.js": "app.js"}.get(path)
@@ -622,18 +767,59 @@ class Handler(BaseHTTPRequestHandler):
                         "data_dir": str(DATA_DIR), "max_turns": MAX_TURNS,
                         # config.json 兜底配置（不含 key 明文），供 UI 预填表单
                         "local_config": load_local_config()})
+        elif path == "/api/sessions":
+            self._json({"sessions": STORE.list()})
+        elif path.startswith("/api/sessions/"):
+            sess = STORE.get(path[len("/api/sessions/"):])
+            if sess:
+                self._json(sess)
+            else:
+                self._json({"error": "会话不存在"}, 404)
+        else:
+            self._json({"error": "not found"}, 404)
+
+    # ---- DELETE
+    def do_DELETE(self):
+        """`DELETE /api/sessions/{id}`：删除一个会话。"""
+        path = self.path.split("?")[0]
+        if path.startswith("/api/sessions/"):
+            ok = STORE.delete(path[len("/api/sessions/"):])
+            self._json({"ok": ok} if ok else {"error": "会话不存在"},
+                       200 if ok else 404)
         else:
             self._json({"error": "not found"}, 404)
 
     # ---- POST
+    def _post_guard(self) -> bool:
+        """POST 共同防线：Content-Type 必须是 JSON（415）+ Origin 白名单（403）。
+
+        跨站「简单请求」无法携带 application/json 头，415 顺带挡掉
+        no-cors 驱动式攻击（SECURITY.md §1）；非空 Origin 只放行本机。
+        """
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._json({"error": "Content-Type 必须是 application/json"}, 415)
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            allowed = {"http://127.0.0.1:%d" % self.server.server_address[1],
+                       "http://localhost:%d" % self.server.server_address[1]}
+            if origin not in allowed:
+                self._json({"error": "Origin 不允许：%s" % origin}, 403)
+                return False
+        return True
+
     def do_POST(self):
-        """`POST /api/chat`：先建后端（失败→400 JSON），成功才开 SSE 流跑 agent。
+        """`POST /api/chat`：建后端（失败→400 JSON）→ 开 SSE → 持锁跑 agent。
 
         两段式是刻意的：key 缺失这类「进门前就能发现」的错误走普通 JSON，
         只有真正开跑才切到事件流，浏览器端据此区分渲染错误气泡还是时间线。
         """
-        if self.path.split("?")[0] != "/api/chat":
+        path = self.path.split("?")[0]
+        if path != "/api/chat":
             self._json({"error": "not found"}, 404)
+            return
+        if not self._post_guard():
             return
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -649,6 +835,12 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:
             self._json({"error": "请求解析失败：%s" % e}, 400)
             return
+
+        # 会话：带 session_id 则续用（查不到就新建），否则新建
+        sid = (body.get("session_id") or "").strip()
+        sess = STORE.get(sid) if sid else None
+        if sess is None:
+            sess = STORE.create(msg)
 
         # 打开 SSE 流
         self.send_response(200)
@@ -667,8 +859,33 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(("data: %s\n\n" % payload).encode("utf-8"))
             self.wfile.flush()
 
+        emit("session", {"id": sess["id"], "title": sess["title"],
+                         "created": sess["created_at"]})
         try:
-            run_agent(msg, backend, emit)
+            # 同会话串行（两次 POST 不会交叉写盘），异会话并行
+            with STORE.lock(sess["id"]):
+                history = STORE.messages_for_llm(sess)
+
+                def on_persist(m):
+                    sess["messages"].append(m)
+                    sess["messages"] = STORE.trim_messages(sess["messages"])
+                    STORE.save(sess)
+
+                recorded = {}
+
+                def emit_rec(event, data):
+                    if event in ("final", "error") and data.get("stats"):
+                        recorded["stats"] = data["stats"]
+                    emit(event, data)
+
+                run_agent(msg, backend, emit_rec,
+                          history=history, on_persist=on_persist)
+                sess["runs"].append({
+                    "at": time.strftime("%Y-%m-%dT%H:%M:%S+08:00"),
+                    "stats": recorded.get("stats"),
+                    "user": msg[:80],
+                })
+                STORE.save(sess)
         except LLMError as e:
             emit("error", {"message": str(e)})
         except BrokenPipeError:
@@ -689,6 +906,7 @@ def main():
     if missing:
         print("启动失败：static/ 缺少 %s（期望目录 %s）" % (", ".join(missing), STATIC_DIR))
         sys.exit(1)
+    STORE.prune()                      # 启动时把会话数裁到 MAX_SESSIONS
     port = PORT_DEFAULT
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
@@ -699,8 +917,9 @@ def main():
         sys.exit(1)
     url = "http://%s:%d" % (HOST, port)
     print("AI Agent MVP 已启动 → %s" % url)
-    print("  DATA_DIR = %s" % DATA_DIR)
-    print("  STATIC   = %s" % STATIC_DIR)
+    print("  DATA_DIR   = %s" % DATA_DIR)
+    print("  STATIC     = %s" % STATIC_DIR)
+    print("  SESSIONS   = %s" % SESSIONS_DIR)
     print("  后端默认 = Ollama %s @ %s" % (OLLAMA["model"], OLLAMA["base_url"]))
     lc = load_local_config()
     print("  本地 config.json = %s" % (

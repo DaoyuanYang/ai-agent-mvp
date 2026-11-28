@@ -1,10 +1,11 @@
 // AI Agent MVP —— 前端单页逻辑（从 agent_mvp.py 内嵌字符串拆出，见 P3）
-// 结构：0 基础工具/配置 → 1 健康检查 → 2 渲染器 → 3 SSE 分发 → 4 发送/解析 → 5 事件绑定
+// 结构：0 基础工具/配置 → 1 健康检查 → 2 渲染器 → 3 会话侧栏/回放 → 4 SSE 分发 → 5 发送/解析 → 6 事件绑定
 
-// ---- 0. 基础工具与配置恢复（localStorage 只记 base_url/model/后端类型/主题，key 不落存储）
+// ---- 0. 基础工具与配置恢复（localStorage 只记 base_url/model/后端类型/主题/最后会话，key 不落存储）
 const $ = s => document.querySelector(s);
 const PRESET = "我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？";
-let busy = false, apiKeyMem = "", abortCtrl = null;
+const WELCOME = '<div class="msg final muted">点击右下「▶ 预设任务」跑一次最小验证：agent 会自己 <b>list_dir → read_file</b> 找到你的学习路线图并回答 W3 的 5 个实验。</div>';
+let busy = false, apiKeyMem = "", abortCtrl = null, curSession = null;
 
 const cfg = JSON.parse(localStorage.getItem("mvp_cfg") || "{}");
 if (cfg.type) document.querySelector('input[name=be][value=' + cfg.type + ']').checked = true;
@@ -75,7 +76,8 @@ function renderStep(d) {
     '</span> 轮 · 调用模型 <span class="t">' + esc(d.model) + '</span></div>');
   else if (d.type === "reasoning") add('<div class="step">🧠 <details><summary>模型思考片段</summary>' +
     esc(d.text) + '</details></div>');
-  else if (d.type === "tool_call") add('<div class="step tool">🔧 第 ' + d.turn + ' 轮 · 工具 ' +
+  else if (d.type === "tool_call") add('<div class="step tool">' +
+    (d.turn === "…" ? "🔧 工具 " : "🔧 第 " + d.turn + " 轮 · 工具 ") +
     '<span class="t">' + esc(d.name) + '</span><pre>' + esc(JSON.stringify(d.args, null, 2)) + '</pre></div>');
   else if (d.type === "tool_result") add('<div class="step res">📤 ' + esc(d.name) + ' 返回<pre>' +
     esc(d.text) + '</pre></div>');
@@ -97,7 +99,7 @@ function renderError(message, stats) {
   if (stats) metrics(stats);
 }
 
-// 从 OpenAI 形状消息派生时间线节点（会话历史回放用，P5 接入）
+// 从 OpenAI 形状消息派生时间线节点（会话历史回放用，见 §3 openSession）
 function renderMessage(m) {
   if (m.role === "user") renderUser(m.content);
   else if (m.role === "assistant") {
@@ -113,16 +115,108 @@ function renderMessage(m) {
   }
 }
 
-// ---- 3. SSE 事件分发：step 上时间线，final/error 填顶栏指标，done 解锁按钮
+// ---- 3. 会话侧栏与回放：GET /api/sessions 列表，点击整段回放，删除带 confirm
+function relTime(iso) {
+  const t = new Date(iso), diff = (Date.now() - t.getTime()) / 1000;
+  if (!iso || isNaN(diff)) return "";
+  if (diff < 60) return "刚刚";
+  if (diff < 3600) return Math.floor(diff / 60) + " 分钟前";
+  if (diff < 86400) return Math.floor(diff / 3600) + " 小时前";
+  if (diff < 86400 * 30) return Math.floor(diff / 86400) + " 天前";
+  return t.toLocaleDateString();
+}
+
+async function loadSessions() {
+  try {
+    const r = await fetch("/api/sessions");
+    const items = (await r.json()).sessions || [];
+    const box = $("#sessionItems");
+    box.innerHTML = "";
+    if (!items.length) {
+      box.innerHTML = '<div class="sess muted" style="cursor:default">暂无会话</div>';
+      return items;
+    }
+    for (const s of items) {
+      const node = el('<div class="sess' + (s.id === curSession ? " active" : "") +
+        '" data-id="' + esc(s.id) + '"><span class="title">' + esc(s.title) +
+        '</span><span class="time muted">' + esc(relTime(s.updated_at)) +
+        '</span><button class="del" title="删除会话">✕</button></div>');
+      box.appendChild(node);
+    }
+    return items;
+  } catch (e) { return []; }
+}
+
+async function openSession(id) {
+  if (busy || !id) return;                     // 运行中禁切换
+  try {
+    const r = await fetch("/api/sessions/" + encodeURIComponent(id));
+    if (!r.ok) { localStorage.removeItem("mvp_last_session"); return newSession(); }
+    const s = await r.json();
+    curSession = s.id;
+    window.__mvpSessionId = s.id;
+    localStorage.setItem("mvp_last_session", s.id);
+    $("#timeline").innerHTML = "";
+    (s.messages || []).forEach(renderMessage);
+    const runs = s.runs || [];
+    if (runs.length && runs[runs.length - 1].stats) metrics(runs[runs.length - 1].stats);
+    else resetMetrics();
+    scroll();
+    loadSessions();                            // 刷新 active 高亮
+  } catch (e) { renderError("会话回放失败：" + e); }
+}
+
+function newSession() {
+  if (busy) return;                            // 运行中禁切换
+  curSession = null;
+  window.__mvpSessionId = null;
+  localStorage.removeItem("mvp_last_session");
+  $("#timeline").innerHTML = WELCOME;
+  resetMetrics();
+  loadSessions();
+}
+
+async function delSession(id, title) {
+  if (busy) return;
+  if (!confirm("删除会话「" + (title || id) + "」？消息记录不可恢复。")) return;
+  try {
+    await fetch("/api/sessions/" + encodeURIComponent(id), { method: "DELETE" });
+    if (id === curSession) newSession();
+    else loadSessions();
+  } catch (e) { renderError("删除失败：" + e); }
+}
+
+$("#sessionItems").addEventListener("click", e => {
+  const del = e.target.closest(".del");
+  const row = e.target.closest(".sess[data-id]");
+  if (del && row) {
+    e.stopPropagation();
+    delSession(row.dataset.id, row.querySelector(".title").textContent);
+    return;
+  }
+  if (row) openSession(row.dataset.id);
+});
+$("#newSessionBtn").onclick = newSession;
+
+// 启动：先列侧栏，再恢复上次会话（不存在则停在欢迎页）
+loadSessions().then(items => {
+  const last = localStorage.getItem("mvp_last_session");
+  if (last && items.some(s => s.id === last)) openSession(last);
+  else localStorage.removeItem("mvp_last_session");
+});
+
+// ---- 4. SSE 事件分发：step 上时间线，final/error 填顶栏指标，done 解锁按钮
 function handle(ev, d) {
   if (ev === "session") {
-    // P5：服务端首帧回传会话 id；当前仅占位，后续写入侧栏状态
+    // 服务端首帧回传会话 id：记下供下一轮 POST 带上，并持久化到 localStorage
+    curSession = d.id;
     window.__mvpSessionId = d.id;
+    localStorage.setItem("mvp_last_session", d.id);
   } else if (ev === "step") renderStep(d);
   else if (ev === "final") renderFinal(d.text, d.stats);
   else if (ev === "error") renderError(d.message, d.stats);
   else if (ev === "stopped") { if (d.stats) metrics(d.stats); }
-  else if (ev === "done") { busy = false; setButtons(false); }
+  else if (ev === "done") { busy = false; setButtons(false); loadSessions(); }
 }
 function setButtons(run) {
   const send = $("#send"), preset = $("#preset");
@@ -136,7 +230,7 @@ function setButtons(run) {
 }
 function stop() { busy = false; setButtons(false); }
 
-// ---- 4. 发送与 SSE 解析：POST /api/chat，按 \n\n 切帧、data: 前缀取 JSON
+// ---- 5. 发送与 SSE 解析：POST /api/chat，按 \n\n 切帧、data: 前缀取 JSON
 //    content-type 是 application/json 说明进门前就失败（如缺 key），直接弹错误气泡
 async function send(msg) {
   if (busy || !msg.trim()) return;
@@ -146,7 +240,8 @@ async function send(msg) {
   const be = document.querySelector('input[name=be]:checked').value;
   if (be === "api" && !apiKeyMem) apiKeyMem = $("#apiKey").value;
   const body = {
-    message: msg, backend: be === "ollama" ? { type: "ollama" } : {
+    message: msg, session_id: curSession,        // null/空 → 服务端新建会话
+    backend: be === "ollama" ? { type: "ollama" } : {
       type: "api", base_url: $("#baseUrl").value, api_key: apiKeyMem, model: $("#model").value
     }
   };
@@ -183,7 +278,7 @@ async function send(msg) {
   stop();
 }
 
-// ---- 5. 事件绑定：发送/停止 / 预设任务 / 回车发送（Shift+Enter 换行）
+// ---- 6. 事件绑定：发送/停止 / 预设任务 / 回车发送（Shift+Enter 换行）
 $("#send").onclick = () => {
   if (busy) {                                 // 运行中按钮变「■ 停止」
     if (abortCtrl) abortCtrl.abort();

@@ -8,9 +8,11 @@
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
 | `MVP_DATA_DIR` | 脚本同目录的 `workspace/` | 沙箱根：所有工具路径 resolve 后必须落在其内；业务真用时指向真实工作区 |
+| `MVP_SESSIONS_DIR` | 脚本同目录的 `sessions/` | 会话 JSON 落盘目录（刻意放在 DATA_DIR **外**，避免会话语料被工具检索到）；启动时 prune 到 50 个 |
 | `MVP_MAX_TURNS` | `10` | agent 循环上限 |
 | `MVP_LLM_TIMEOUT` | `300` | 单次 LLM 调用超时（秒），见 [RUNBOOK.md](RUNBOOK.md) 踩坑 1 |
 | `MVP_CONFIG` | 脚本同目录的 `config.json` | 指向别的兜底配置文件（测试用它做隔离） |
+| `MVP_QUIET` | 未设置 | `1` = 静默访问日志（默认打一行 `IP "METHOD path" status bytes ms` 到 stderr，永不记 body/header） |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434/v1` | Ollama 地址 |
 | `OLLAMA_API_KEY` | `ollama` | Ollama 无需鉴权，占位即可 |
 | `OLLAMA_MODEL` | `qwen3.8:27b` | 本地模型（可换 `qwen3.6:35b-mlx` 等已拉模型） |
@@ -44,7 +46,7 @@
 }
 ```
 
-### 读取规则（`load_local_config()`，`agent_mvp.py:117`）
+### 读取规则（`load_local_config()`，`agent_mvp.py:154`）
 
 | 读什么 | 怎么读 |
 | --- | --- |
@@ -63,7 +65,7 @@
 
 ## 三级优先级链（自定义 API）
 
-`build_backend()`（`agent_mvp.py:255`）对三个字段分别取值，**UI 输入 > 环境变量 > config.json**：
+`build_backend()`（`agent_mvp.py:293`）对三个字段分别取值，**UI 输入 > 环境变量 > config.json**：
 
 | 字段 | 优先级链 |
 | --- | --- |
@@ -95,8 +97,9 @@
 - **浏览器**：key 只存在于 JS 内存变量 `apiKeyMem`；`localStorage` 只记 `base_url`/`model`/后端类型，
   永不记 key（`$("#apiKey").oninput` 只写内存，`saveCfg()` 里没有 key 字段）。
 - **网络**：key 只出现在**单次** `POST /api/chat` 的请求体里。
-- **服务端**：不落盘、不写日志——`Handler.log_message()` 被整体覆盖成 `pass`
-  （`agent_mvp.py:639`），访问日志一行都不打。
+- **服务端**：不落盘、不写 key——`Handler.log_message()` 被覆盖成 `pass`
+  （`agent_mvp.py:704`），访问日志由 `log_request()` 单独输出，**只记方法/路径/状态/耗时**，
+  永不记 body/header（key 在请求体里，所以不可能进日志；`MVP_QUIET=1` 可整体静默）。
 - **健康检查**：`/api/health` 的 `local_config` 只回 `api_key_env`（变量名），不回值。
 - **启动打印**：只打印「key 走环境变量 DEMO_API_KEY」，不打印值。
 

@@ -1,13 +1,15 @@
 # HTTP API 与 SSE 协议（API）
 
 > ai-agent-mvp 文档套件 · 服务只绑 `127.0.0.1`，默认端口 **8899**（`--port` 可换）。
-> 三个路由：`GET /`、`GET /api/health`、`GET /api/chat`（SSE）。路由实现见 `Handler`
-> （`agent_mvp.py:632`），刻意不用框架，就三个 `if`。
+> 路由：`GET /`（静态 UI）、`GET /api/health`、`POST /api/chat`（SSE）、
+> `GET /api/sessions`、`GET/DELETE /api/sessions/{id}`（会话 REST）。
+> 路由实现见 `Handler`（`agent_mvp.py:697`），刻意不用框架，就几个 `if`。
 
 ## `GET /`
 
-返回内嵌单页 UI（`text/html`，内容即 `INDEX_HTML`，`agent_mvp.py:461`）。
-`/index.html` 等价。其余路径 → `404 {"error": "not found"}`。
+返回单页 UI（`static/index.html`，经 `STATIC_DIR`（`agent_mvp.py:689`）读盘）。
+`/index.html` 等价；`GET /app.js` 返回前端逻辑（`static/app.js`，`application/javascript`）。
+其余路径 → `404 {"error": "not found"}`。
 
 ## `GET /api/health`
 
@@ -39,9 +41,16 @@
 ```json
 {
   "message": "我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？",
+  "session_id": null,
   "backend": {"type": "ollama"}
 }
 ```
+
+| 字段 | 含义 |
+| --- | --- |
+| `message` | 用户消息（必填，空白 → 400） |
+| `session_id` | 续接的会话 id（`s_…`）。省略 / `null` / 未知 id → 服务端**新建**会话（不报错），首帧 `session` 回传真实 id |
+| `backend` | 后端选择，见下 |
 
 自定义 API 后端（二选一，UI 表单会自动带上）：
 
@@ -52,18 +61,21 @@
              "api_key": "sk-…", "model": "deepseek-chat"}}
 ```
 
-三个字段都可以省略，省略的部分按 **请求体 > 环境变量 > config.json** 三级兜底
+三个 backend 字段都可以省略，省略的部分按 **请求体 > 环境变量 > config.json** 三级兜底
 （见 [CONFIG.md](CONFIG.md)）。
 
-### 两种响应（两段式，刻意设计）
+### 三种进门前失败（不开流）
 
-| 时机 | 状态码 | Content-Type | 载荷 |
+| 触发 | 状态码 | Content-Type | 载荷 |
 | --- | --- | --- | --- |
-| 进门前失败（消息为空 / 缺 base_url / 缺 model / 缺 api_key / 未知后端类型 / 请求体不是 JSON） | 400 | `application/json` | `{"error": "…"}` —— 浏览器弹红色气泡 |
-| 建后端成功 | 200 | `text/event-stream` | SSE 事件流，见下节 |
+| 消息为空 / 缺 base_url / 缺 model / 缺 api_key / 未知后端类型 / 请求体不是 JSON | 400 | `application/json` | `{"error": "…"}` —— 浏览器弹红色气泡 |
+| `Content-Type` 不是 `application/json`（跨站「简单请求」带不了该头） | 415 | `application/json` | `{"error": "Content-Type 必须是 application/json"}` |
+| `Origin` 非本机白名单（127.0.0.1 / localhost 当前端口） | 403 | `application/json` | `{"error": "…"}` |
 
-两段式的意义：**key 缺失这类进门前就能发现的错误不必开流**，浏览器靠响应的 `content-type`
-区分「渲染错误气泡」还是「时间线」（`send()` 里 `ct.includes("application/json")` 分支）。
+415 + 403 由 `_post_guard()`（`agent_mvp.py:793`）统一执行：跨站驱动式请求既带不了 JSON 头
+也过不了 Origin 白名单，两道门都在建后端之前（详见 [SECURITY.md](SECURITY.md) §1）。
+
+建后端成功 → `200 text/event-stream`，开 SSE 流，见下节。
 
 400 文案示例（指明三级兜底的每一级）：
 
@@ -75,9 +87,25 @@
 
 ### 进入流之后
 
-服务端定义 `emit(event, data)` 闭包（`agent_mvp.py:715`）逐帧写入，任何失败都以
-`error` 事件表达，**`done` 在 `finally` 里必发**（浏览器据此解锁按钮）。
+开流后**第一帧必是 `session`**（回传 `id`/`title`，浏览器记下供下一轮 `session_id` 续接）。
+服务端定义 `emit(event, data)` 闭包（`agent_mvp.py:852`）逐帧写入，任何失败都以
+`error` 事件表达，**`done` 在 `finally` 里必发**（浏览器据此解锁按钮并刷新会话侧栏）。
 `BrokenPipeError`（用户关了页面）直接静默返回，不刷错误。
+
+同会话的两次 POST 由 per-session 锁串行（`STORE.lock()`），异会话并行；
+每条消息落盘走 `on_persist` 回调（原子写，见 [ARCHITECTURE.md](ARCHITECTURE.md) 会话持久化一节）。
+
+## 会话 REST
+
+| 路由 | 返回 | 说明 |
+| --- | --- | --- |
+| `GET /api/sessions` | `{"sessions": [{id, title, updated_at, msg_count}, …]}` | 按 `updated_at` 倒序；坏文件跳过 |
+| `GET /api/sessions/{id}` | 完整会话 JSON（`title`/`created_at`/`updated_at`/`messages`/`runs`） | 不存在或非法 id → `404 {"error": "会话不存在"}` |
+| `DELETE /api/sessions/{id}` | `{"ok": true}` | 不存在 → 404；删除后锁一并释放 |
+
+id 白名单 `s_[0-9a-z_]+`，非法 id（如 `../../etc/passwd`）在触碰文件系统前就被拒
+（`SessionStore._path`，`agent_mvp.py:489`）。侧栏回放由 `GET /api/sessions/{id}` 取
+`messages`，前端 `renderMessage()` 从 OpenAI 形状消息派生时间线（`static/app.js` §3）。
 
 ## SSE 事件协议
 
@@ -85,6 +113,7 @@
 
 | event | data 字段 | 含义 |
 | --- | --- | --- |
+| `session` | `id`, `title`, `created` | **首帧**：本条消息所属会话（新建或续接同一个），浏览器记入 `mvp_last_session` |
 | `step` | `type:"llm_call"`, `turn`, `model` | 第 N 轮开始调模型 |
 | `step` | `type:"reasoning"`, `turn`, `text`（≤800 字） | 思考模型的推理片段 |
 | `step` | `type:"tool_call"`, `turn`, `name`, `args` | 模型要调工具（args 已解析成对象；JSON 解析失败则为 `{"_invalid_json": true}` 且**不执行工具**） |
@@ -92,9 +121,9 @@
 | `step` | `type:"note"`, `turn`, `text` | 提示（如「模型返回空内容，重试一次」） |
 | `final` | `text`, `stats{turns, tool_calls, prompt_tokens, completion_tokens, model, elapsed}` | 最终答案 + 统计，顶栏指标由此填充 |
 | `error` | `message`, `stats?` | 失败（LLM 错误 / 连续空内容 / 达到最大轮数）；有 stats 时顶栏照样填 |
-| `done` | `{}` | 流结束（服务端 `finally` 必发，浏览器据此解锁按钮） |
+| `done` | `{}` | 流结束（服务端 `finally` 必发，浏览器据此解锁按钮 + 刷新会话侧栏） |
 
-一次典型成功流（实测 12 step）：`3×llm_call + 3×reasoning + 3×tool_call + 3×tool_result → final → done`。
+一次典型成功流（实测 13 step）：`session → 3×llm_call + 3×reasoning + 3×tool_call + 3×tool_result → final → done`。
 
 截断与上限一览（防止时间线/上下文爆炸）：
 
@@ -113,5 +142,6 @@ const reader = resp.body.getReader(), dec = new TextDecoder(); let buf = "";
 // 按 \n\n 切帧 → 逐行取 "data: " 前缀 → JSON.parse → handle(event, data)
 ```
 
-`handle()` 的分发规则：`step` 进时间线（所有内容先过 `esc()` 转义再进 `innerHTML`）、
-`final`/`error` 填顶栏指标、`done` 解锁按钮。
+`handle()` 的分发规则：`session` 记会话 id（存 `mvp_last_session`）、`step` 进时间线
+（所有内容先过 `esc()` 转义再进 `innerHTML`）、`final`/`error` 填顶栏指标、
+`done` 解锁按钮并刷新会话侧栏。请求体的 `session_id` 取自当前会话（`static/app.js` §5 `send()`）。
