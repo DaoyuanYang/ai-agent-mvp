@@ -482,176 +482,10 @@ def run_agent(user_msg: str, backend, emit):
 
 
 # ---------------------------------------------------------------- HTTP 服务
-INDEX_HTML = r"""<!doctype html>
-<html lang="zh"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI Agent MVP · 原理验证</title>
-<style>
-:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e6e9ef;--dim:#8b93a7;
---accent:#4f8cff;--ok:#3fbf7f;--warn:#e6b450;--err:#e5534b;--tool:#9d7bff}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);
-font:14px/1.6 -apple-system,"PingFang SC",Menlo,monospace;display:flex;flex-direction:column;height:100vh}
-header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);
-background:var(--card);flex-wrap:wrap}
-h1{font-size:15px;margin:0;font-weight:600}
-h1 span{color:var(--dim);font-weight:400;margin-left:8px;font-size:12px}
-.chip{font-size:12px;padding:2px 9px;border-radius:999px;background:#20242e;color:var(--dim);
-border:1px solid var(--line)}
-.chip b{color:var(--fg);font-weight:600}
-.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;background:var(--err)}
-.dot.ok{background:var(--ok)}
-.backend{display:flex;align-items:center;gap:10px;padding:9px 18px;border-bottom:1px solid var(--line);
-background:#12151b;flex-wrap:wrap;font-size:13px}
-.backend input[type=text],.backend input[type=password]{background:var(--card);border:1px solid var(--line);
-color:var(--fg);padding:5px 8px;border-radius:6px;font-size:12px;width:230px}
-.backend label{display:flex;align-items:center;gap:4px;cursor:pointer}
-#ollamaInfo{color:var(--dim);font-size:12px}
-main{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px}
-.msg{max-width:880px;padding:10px 14px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
-.msg.user{align-self:flex-end;background:#1c3252;border:1px solid #274a75}
-.msg.final{align-self:flex-start;background:var(--card);border:1px solid var(--line)}
-.msg.err{align-self:flex-start;background:#2a1517;border:1px solid var(--err);color:#ffb3ae}
-.step{align-self:flex-start;max-width:880px;width:100%;background:#12151b;border:1px solid var(--line);
-border-left:3px solid var(--accent);border-radius:8px;padding:7px 12px;font-size:12.5px;color:var(--dim)}
-.step .t{color:var(--fg)}
-.step.tool{border-left-color:var(--tool)}
-.step.res{border-left-color:var(--ok)}
-.step.note{border-left-color:var(--warn)}
-.step pre{margin:5px 0 2px;padding:7px 9px;background:#0c0e12;border-radius:6px;overflow-x:auto;
-white-space:pre-wrap;word-break:break-all;color:#c3cad9;font-size:12px;max-height:180px}
-details{margin-top:3px}summary{cursor:pointer;color:var(--warn);font-size:12px}
-footer{display:flex;gap:9px;padding:12px 18px;border-top:1px solid var(--line);background:var(--card)}
-#q{flex:1;background:#0f1115;border:1px solid var(--line);color:var(--fg);padding:10px 12px;
-border-radius:8px;font-size:14px}
-button{background:var(--accent);border:0;color:#fff;padding:10px 16px;border-radius:8px;cursor:pointer;
-font-size:14px;font-weight:600}
-button.ghost{background:#242936;color:var(--dim);font-weight:400}
-button:disabled{opacity:.5;cursor:not-allowed}
-.muted{color:var(--dim)}
-</style></head><body>
-<header>
-  <h1>AI Agent MVP<span>原理验证 · LLM + 工具调用循环 ≤10 轮</span></h1>
-  <span class="chip" id="ollamaChip"><span class="dot" id="ollamaDot"></span>Ollama 检测中…</span>
-  <span class="chip">轮数 <b id="mTurns">-</b></span>
-  <span class="chip">工具调用 <b id="mTools">-</b></span>
-  <span class="chip">tokens <b id="mTokens">-</b></span>
-  <span class="chip">耗时 <b id="mTime">-</b></span>
-</header>
-<div class="backend">
-  <b class="muted">后端</b>
-  <label><input type="radio" name="be" value="ollama" checked>本地 Ollama</label>
-  <label><input type="radio" name="be" value="api">自定义 API</label>
-  <span id="ollamaInfo">qwen3.8:27b @127.0.0.1:11434</span>
-  <span id="apiFields" style="display:none;gap:8px">
-    <input type="text" id="baseUrl" placeholder="https://api.deepseek.com（留空用 MVP_BASE_URL）">
-    <input type="password" id="apiKey" placeholder="api key（仅内存，不落盘）">
-    <input type="text" id="model" placeholder="deepseek-chat">
-  </span>
-</div>
-<main id="timeline">
-  <div class="msg final muted">点击右下「▶ 预设任务」跑一次最小验证：agent 会自己 <b>list_dir → read_file</b> 找到你的学习路线图并回答 W3 的 5 个实验。</div>
-</main>
-<footer>
-  <input id="q" placeholder="问点什么，例如：路线图里 W3 网络要做哪几个实验？">
-  <button class="ghost" id="preset">▶ 预设任务</button>
-  <button id="send">发送</button>
-</footer>
-<script>
-// ---- 0. 基础工具与配置恢复（localStorage 只记 base_url/model/后端类型，key 不落存储）
-const $=s=>document.querySelector(s);
-const PRESET="我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？";
-let busy=false, apiKeyMem="";
-const cfg=JSON.parse(localStorage.getItem("mvp_cfg")||"{}");
-if(cfg.type){document.querySelector('input[name=be][value='+cfg.type+']').checked=true;}
-if(cfg.base)$("#baseUrl").value=cfg.base;
-if(cfg.model)$("#model").value=cfg.model;
-function toggleApi(){$("#apiFields").style.display=
-  document.querySelector('input[name=be]:checked').value==="api"?"flex":"none";}
-document.querySelectorAll('input[name=be]').forEach(r=>r.onchange=()=>{toggleApi();saveCfg();});
-["baseUrl","model"].forEach(id=>$("#"+id).oninput=saveCfg);
-function saveCfg(){localStorage.setItem("mvp_cfg",JSON.stringify({
-  type:document.querySelector('input[name=be]:checked').value,
-  base:$("#baseUrl").value,model:$("#model").value}));}
-toggleApi();
-$("#apiKey").oninput=e=>{apiKeyMem=e.target.value;};  // key 只进内存，不进 localStorage
-// ---- 1. 健康检查：Ollama 状态点亮顶栏圆点；local_config 用来预填自定义 API 表单
-fetch("/api/health").then(r=>r.json()).then(h=>{
-  $("#ollamaDot").className="dot"+(h.ollama?" ok":"");
-  $("#ollamaChip").lastChild.textContent=h.ollama?("Ollama 在线 "+h.ollama_version):"Ollama 未启动";
-  const lc=h.local_config;               // config.json 兜底：仅在本地无记录时预填
-  if(lc&&lc.loaded){
-    if(!cfg.base&&lc.base_url)$("#baseUrl").value=lc.base_url;
-    if(!cfg.model&&lc.model)$("#model").value=lc.model;
-    if(lc.api_key_env)$("#apiKey").placeholder="留空则用服务端环境变量 "+lc.api_key_env;
-  }
-}).catch(()=>{});
-// ---- 2. 渲染：所有用户/模型内容都过 esc() 转义后再进 innerHTML（防注入）
-function el(html){const d=document.createElement("div");d.innerHTML=html.trim();return d.firstChild;}
-function esc(s){return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;");}
-function scroll(){const m=$("#timeline");m.scrollTop=m.scrollHeight;}
-function add(html){$("#timeline").appendChild(el(html));scroll();}
-function metrics(s){
-  $("#mTurns").textContent=s.turns;$("#mTools").textContent=s.tool_calls;
-  $("#mTokens").textContent=(s.prompt_tokens||0)+(s.completion_tokens||0);
-  $("#mTime").textContent=(s.elapsed||0)+"s";
-}
-// ---- 3. SSE 事件分发：step 上时间线，final/error 填顶栏指标，done 解锁按钮
-function handle(ev,d){
-  if(ev==="step"){
-    if(d.type==="llm_call")add('<div class="step">⚙ 第 <span class="t">'+d.turn+
-      '</span> 轮 · 调用模型 <span class="t">'+esc(d.model)+'</span></div>');
-    else if(d.type==="reasoning")add('<div class="step">🧠 <details><summary>模型思考片段</summary>'+
-      esc(d.text)+'</details></div>');
-    else if(d.type==="tool_call")add('<div class="step tool">🔧 第 '+d.turn+' 轮 · 工具 '+
-      '<span class="t">'+esc(d.name)+'</span><pre>'+esc(JSON.stringify(d.args,null,2))+'</pre></div>');
-    else if(d.type==="tool_result")add('<div class="step res">📤 '+esc(d.name)+' 返回<pre>'+
-      esc(d.text)+'</pre></div>');
-    else if(d.type==="note")add('<div class="step note">⚠ '+esc(d.text)+'</div>');
-  }else if(ev==="final"){
-    add('<div class="msg final">'+esc(d.text)+'</div>');metrics(d.stats);
-  }else if(ev==="error"){
-    add('<div class="msg err">✕ '+esc(d.message)+'</div>');if(d.stats)metrics(d.stats);
-  }else if(ev==="done"){busy=false;$("#send").disabled=false;$("#preset").disabled=false;}
-}
-function stop(){busy=false;$("#send").disabled=false;$("#preset").disabled=false;}
-// ---- 4. 发送与 SSE 解析：POST /api/chat，按 \n\n 切帧、data: 前缀取 JSON
-//    content-type 是 application/json 说明进门前就失败（如缺 key），直接弹错误气泡
-async function send(msg){
-  if(busy||!msg.trim())return;busy=true;$("#send").disabled=true;$("#preset").disabled=true;
-  add('<div class="msg user">'+esc(msg)+'</div>');
-  $("#mTurns").textContent=$("#mTools").textContent=$("#mTokens").textContent=$("#mTime").textContent="-";
-  const be=document.querySelector('input[name=be]:checked').value;
-  if(be==="api"&&!apiKeyMem)apiKeyMem=$("#apiKey").value;
-  const body={message:msg,backend:be==="ollama"?{type:"ollama"}:{type:"api",
-    base_url:$("#baseUrl").value,api_key:apiKeyMem,model:$("#model").value}};
-  try{
-    const resp=await fetch("/api/chat",{method:"POST",
-      headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-    const ct=resp.headers.get("content-type")||"";
-    if(ct.includes("application/json")){           // 建后端失败：400 JSON，不是 SSE 流
-      const j=await resp.json().catch(()=>({}));
-      add('<div class="msg err">✕ '+esc(j.error||("HTTP "+resp.status))+'</div>');
-      stop();return;
-    }
-    const reader=resp.body.getReader(),dec=new TextDecoder();let buf="";
-    while(true){const{done,value}=await reader.read();if(done)break;
-      buf+=dec.decode(value,{stream:true});
-      let i;while((i=buf.indexOf("\n\n"))>=0){const chunk=buf.slice(0,i);buf=buf.slice(i+2);
-        for(const line of chunk.split("\n"))
-          if(line.startsWith("data: ")){try{const m=JSON.parse(line.slice(6));handle(m.event,m.data);}
-            catch(e){}}}}
-  }catch(e){add('<div class="msg err">✕ 请求失败：'+esc(e)+'</div>');}
-  stop();
-}
-// ---- 5. 事件绑定：发送 / 预设任务 / 回车发送（Shift+Enter 换行）
-$("#send").onclick=()=>{const v=$("#q").value;$("#q").value="";send(v);};
-$("#preset").onclick=()=>send(PRESET);
-$("#q").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();
-  $("#send").click();}});
-</script></body></html>
-"""
-
+# UI 拆到 static/（P3）：Python 侧只负责读盘与校验，一条命令启动不变
+STATIC_DIR = Path(__file__).with_name("static")
+STATIC_FILES = {"index.html": "text/html; charset=utf-8",
+                "app.js": "application/javascript; charset=utf-8"}
 
 class Handler(BaseHTTPRequestHandler):
     """单页应用 HTTP 服务：GET 出 HTML/健康检查，POST /api/chat 出 SSE 事件流。
@@ -703,10 +537,17 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- GET
     def do_GET(self):
-        """`/` → 内嵌 UI；`/api/health` → 本服务 + Ollama 存活探测（2s 超时）。"""
+        """`/` `/app.js` → static/ 静态文件；`/api/health` → 本服务 + Ollama 存活探测。"""
         path = self.path.split("?")[0]
-        if path in ("/", "/index.html"):
-            self._send(200, "text/html; charset=utf-8", INDEX_HTML.encode())
+        name = {"/": "index.html", "/index.html": "index.html",
+                "/app.js": "app.js"}.get(path)
+        if name:
+            try:
+                body = (STATIC_DIR / name).read_bytes()
+            except OSError as e:
+                self._json({"error": "静态文件缺失 %s/%s：%s" % (STATIC_DIR, name, e)}, 500)
+                return
+            self._send(200, STATIC_FILES[name], body)
         elif path == "/api/health":
             ver, ok = None, False
             try:
@@ -781,7 +622,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    """入口：解析 --port/--no-open，起 ThreadingHTTPServer（失败提示换端口）。"""
+    """入口：校验 static/ → 解析 --port/--no-open → 起 ThreadingHTTPServer。"""
+    missing = [n for n in STATIC_FILES if not (STATIC_DIR / n).is_file()]
+    if missing:
+        print("启动失败：static/ 缺少 %s（期望目录 %s）" % (", ".join(missing), STATIC_DIR))
+        sys.exit(1)
     port = PORT_DEFAULT
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
@@ -793,6 +638,7 @@ def main():
     url = "http://%s:%d" % (HOST, port)
     print("AI Agent MVP 已启动 → %s" % url)
     print("  DATA_DIR = %s" % DATA_DIR)
+    print("  STATIC   = %s" % STATIC_DIR)
     print("  后端默认 = Ollama %s @ %s" % (OLLAMA["model"], OLLAMA["base_url"]))
     lc = load_local_config()
     print("  本地 config.json = %s" % (

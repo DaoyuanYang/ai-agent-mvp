@@ -38,17 +38,21 @@
 **换 Anthropic**：新增 `AnthropicBackend` 类（协议不同：`/v1/messages`、`tool_use` 内容块），
 在 `build_backend()` 加 `type == "anthropic"` 分支，`run_agent` 一行不用改。
 
-## 三、改 UI（`INDEX_HTML`，`agent_mvp.py:461`）
+## 三、改 UI（`static/index.html` + `static/app.js`）
+
+> P3 起 UI 从 `agent_mvp.py` 的内嵌字符串拆到 `static/`；服务端启动时校验文件存在，
+> `do_GET` 读盘分发（`/` → index.html，`/app.js` → app.js）。一条命令启动不变。
 
 | 想改什么 | 改哪里 |
 | --- | --- |
-| 新事件类型 | JS 第 3 段 `handle()`（`agent_mvp.py:576`）加一个 `else if` |
-| 新配置项持久化 | JS 第 0 段 `saveCfg()` —— **注意 key 永不进 localStorage** |
-| 发送请求体字段 | JS 第 4 段 `send()` 里的 `body` 组装 |
-| 健康检查展示 | JS 第 1 段 `fetch("/api/health")` 回调（预填逻辑也在这） |
-| 样式 | `<style>` 段，深色主题变量在 `:root` |
+| 新事件类型 | `static/app.js` 第 3 段 `handle()` 加一个 `else if` |
+| 新配置项持久化 | `static/app.js` 第 0 段 `saveCfg()` —— **注意 key 永不进 localStorage** |
+| 发送请求体字段 | `static/app.js` 第 4 段 `send()` 里的 `body` 组装 |
+| 健康检查展示 | `static/app.js` 第 1 段 `fetch("/api/health")` 回调（预填逻辑也在这） |
+| 样式 / 主题 | `static/index.html` 的 `<style>` 段：`:root` 深色变量、`[data-theme]` 显式覆盖、`prefers-color-scheme` 跟随系统 |
+| 渲染器 | `renderStep/renderFinal/renderError/renderMessage`（`static/app.js` 第 2 段）；历史回放走 `renderMessage` |
 
-所有要进 `innerHTML` 的动态内容必须先过 `esc()`（`agent_mvp.py:567`）。
+所有要进 `innerHTML` 的动态内容必须先过 `esc()`；最终答案气泡用 `textContent` 填充（`static/app.js`）。
 
 ## 四、接新 provider / 改 config.json
 

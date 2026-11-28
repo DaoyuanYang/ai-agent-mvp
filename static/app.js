@@ -1,0 +1,200 @@
+// AI Agent MVP —— 前端单页逻辑（从 agent_mvp.py 内嵌字符串拆出，见 P3）
+// 结构：0 基础工具/配置 → 1 健康检查 → 2 渲染器 → 3 SSE 分发 → 4 发送/解析 → 5 事件绑定
+
+// ---- 0. 基础工具与配置恢复（localStorage 只记 base_url/model/后端类型/主题，key 不落存储）
+const $ = s => document.querySelector(s);
+const PRESET = "我的 IT 基础设施学习路线图里，W3 网络这周要做哪几个实验？";
+let busy = false, apiKeyMem = "", abortCtrl = null;
+
+const cfg = JSON.parse(localStorage.getItem("mvp_cfg") || "{}");
+if (cfg.type) document.querySelector('input[name=be][value=' + cfg.type + ']').checked = true;
+if (cfg.base) $("#baseUrl").value = cfg.base;
+if (cfg.model) $("#model").value = cfg.model;
+
+function toggleApi() {
+  $("#apiFields").style.display =
+    document.querySelector('input[name=be]:checked').value === "api" ? "flex" : "none";
+}
+document.querySelectorAll('input[name=be]').forEach(r => r.onchange = () => { toggleApi(); saveCfg(); });
+["baseUrl", "model"].forEach(id => $("#" + id).oninput = saveCfg);
+function saveCfg() {
+  localStorage.setItem("mvp_cfg", JSON.stringify({
+    type: document.querySelector('input[name=be]:checked').value,
+    base: $("#baseUrl").value, model: $("#model").value
+  }));
+}
+toggleApi();
+$("#apiKey").oninput = e => { apiKeyMem = e.target.value; };  // key 只进内存，不进 localStorage
+
+// 主题：localStorage 显式选择优先，否则跟随系统（CSS prefers-color-scheme）
+function applyTheme(t) {
+  if (t) document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+}
+applyTheme(localStorage.getItem("mvp_theme"));
+$("#themeBtn").onclick = () => {
+  const cur = document.documentElement.dataset.theme
+    || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = cur === "dark" ? "light" : "dark";
+  localStorage.setItem("mvp_theme", next);
+  applyTheme(next);
+};
+
+// ---- 1. 健康检查：Ollama 状态点亮顶栏圆点；local_config 用来预填自定义 API 表单
+fetch("/api/health").then(r => r.json()).then(h => {
+  $("#ollamaDot").className = "dot" + (h.ollama ? " ok" : "");
+  $("#ollamaChip").lastChild.textContent = h.ollama ? ("Ollama 在线 " + h.ollama_version) : "Ollama 未启动";
+  const lc = h.local_config;               // config.json 兜底：仅在本地无记录时预填
+  if (lc && lc.loaded) {
+    if (!cfg.base && lc.base_url) $("#baseUrl").value = lc.base_url;
+    if (!cfg.model && lc.model) $("#model").value = lc.model;
+    if (lc.api_key_env) $("#apiKey").placeholder = "留空则用服务端环境变量 " + lc.api_key_env;
+  }
+}).catch(() => {});
+
+// ---- 2. 渲染：所有用户/模型内容都过 esc() 转义后再进 innerHTML（防注入）
+function el(html) { const d = document.createElement("div"); d.innerHTML = html.trim(); return d.firstChild; }
+function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+function scroll() { const m = $("#timeline"); m.scrollTop = m.scrollHeight; }
+function add(html) { $("#timeline").appendChild(el(html)); scroll(); }
+
+function metrics(s) {
+  $("#mTurns").textContent = s.turns; $("#mTools").textContent = s.tool_calls;
+  $("#mTokens").textContent = (s.prompt_tokens || 0) + (s.completion_tokens || 0);
+  $("#mTime").textContent = (s.elapsed || 0) + "s";
+}
+function resetMetrics() {
+  $("#mTurns").textContent = $("#mTools").textContent =
+    $("#mTokens").textContent = $("#mTime").textContent = "–";
+}
+
+function renderUser(text) { add('<div class="msg user">' + esc(text) + '</div>'); }
+
+function renderStep(d) {
+  if (d.type === "llm_call") add('<div class="step">⚙ 第 <span class="t">' + d.turn +
+    '</span> 轮 · 调用模型 <span class="t">' + esc(d.model) + '</span></div>');
+  else if (d.type === "reasoning") add('<div class="step">🧠 <details><summary>模型思考片段</summary>' +
+    esc(d.text) + '</details></div>');
+  else if (d.type === "tool_call") add('<div class="step tool">🔧 第 ' + d.turn + ' 轮 · 工具 ' +
+    '<span class="t">' + esc(d.name) + '</span><pre>' + esc(JSON.stringify(d.args, null, 2)) + '</pre></div>');
+  else if (d.type === "tool_result") add('<div class="step res">📤 ' + esc(d.name) + ' 返回<pre>' +
+    esc(d.text) + '</pre></div>');
+  else if (d.type === "note") add('<div class="step note">⚠ ' + esc(d.text) + '</div>');
+}
+
+// 渲染最终答案气泡并返回元素（P6 流式会复用：先建气泡再往里追加 token）
+function renderFinal(text, stats) {
+  const node = el('<div class="msg final"></div>');
+  node.textContent = text;              // textContent 转义，防注入
+  $("#timeline").appendChild(node); scroll();
+  if (stats) metrics(stats);
+  return node;
+}
+function renderError(message, stats) {
+  const node = el('<div class="msg err"></div>');
+  node.textContent = "✕ " + message;
+  $("#timeline").appendChild(node); scroll();
+  if (stats) metrics(stats);
+}
+
+// 从 OpenAI 形状消息派生时间线节点（会话历史回放用，P5 接入）
+function renderMessage(m) {
+  if (m.role === "user") renderUser(m.content);
+  else if (m.role === "assistant") {
+    if (m.tool_calls) for (const tc of m.tool_calls) {
+      const fn = tc.function || {};
+      let args = fn.arguments;
+      try { args = JSON.parse(args); } catch (e) { args = { _invalid_json: true, _raw: String(args) }; }
+      renderStep({ type: "tool_call", turn: "…", name: fn.name || "?", args });
+    }
+    if (m.content) renderFinal(m.content, null);
+  } else if (m.role === "tool") {
+    renderStep({ type: "tool_result", turn: "…", name: m.name || "tool", text: m.content });
+  }
+}
+
+// ---- 3. SSE 事件分发：step 上时间线，final/error 填顶栏指标，done 解锁按钮
+function handle(ev, d) {
+  if (ev === "session") {
+    // P5：服务端首帧回传会话 id；当前仅占位，后续写入侧栏状态
+    window.__mvpSessionId = d.id;
+  } else if (ev === "step") renderStep(d);
+  else if (ev === "final") renderFinal(d.text, d.stats);
+  else if (ev === "error") renderError(d.message, d.stats);
+  else if (ev === "stopped") { if (d.stats) metrics(d.stats); }
+  else if (ev === "done") { busy = false; setButtons(false); }
+}
+function setButtons(run) {
+  const send = $("#send"), preset = $("#preset");
+  if (run) {
+    send.textContent = "■ 停止"; send.classList.add("danger"); send.disabled = false;
+    preset.disabled = true;
+  } else {
+    send.textContent = "发送"; send.classList.remove("danger"); send.disabled = false;
+    preset.disabled = false;
+  }
+}
+function stop() { busy = false; setButtons(false); }
+
+// ---- 4. 发送与 SSE 解析：POST /api/chat，按 \n\n 切帧、data: 前缀取 JSON
+//    content-type 是 application/json 说明进门前就失败（如缺 key），直接弹错误气泡
+async function send(msg) {
+  if (busy || !msg.trim()) return;
+  busy = true; setButtons(true);
+  renderUser(msg);
+  resetMetrics();
+  const be = document.querySelector('input[name=be]:checked').value;
+  if (be === "api" && !apiKeyMem) apiKeyMem = $("#apiKey").value;
+  const body = {
+    message: msg, backend: be === "ollama" ? { type: "ollama" } : {
+      type: "api", base_url: $("#baseUrl").value, api_key: apiKeyMem, model: $("#model").value
+    }
+  };
+  abortCtrl = new AbortController();
+  try {
+    const resp = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal: abortCtrl.signal
+    });
+    const ct = resp.headers.get("content-type") || "";
+    if (ct.includes("application/json")) {           // 建后端失败：400 JSON，不是 SSE 流
+      const j = await resp.json().catch(() => ({}));
+      renderError(j.error || ("HTTP " + resp.status));
+      stop(); return;
+    }
+    const reader = resp.body.getReader(), dec = new TextDecoder(); let buf = "";
+    while (true) {
+      const { done, value } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        for (const line of chunk.split("\n"))
+          if (line.startsWith("data: ")) {
+            try { const m = JSON.parse(line.slice(6)); handle(m.event, m.data); }
+            catch (e) { /* 半帧/脏帧忽略，等下一帧 */ }
+          }
+      }
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") renderError("请求失败：" + e);
+  }
+  stop();
+}
+
+// ---- 5. 事件绑定：发送/停止 / 预设任务 / 回车发送（Shift+Enter 换行）
+$("#send").onclick = () => {
+  if (busy) {                                 // 运行中按钮变「■ 停止」
+    if (abortCtrl) abortCtrl.abort();
+    fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}) }).catch(() => {});
+    stop();
+    return;
+  }
+  const v = $("#q").value; $("#q").value = ""; send(v);
+};
+$("#preset").onclick = () => send(PRESET);
+$("#q").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#send").click(); }
+});

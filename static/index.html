@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Agent MVP · 原理验证</title>
+<style>
+:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e6e9ef;--dim:#8b93a7;
+--accent:#4f8cff;--ok:#3fbf7f;--warn:#e6b450;--err:#e5534b;--tool:#9d7bff;
+--user-bg:#1c3252;--user-line:#274a75;--step-bg:#12151b;--pre-bg:#0c0e12;--pre-fg:#c3cad9;
+--err-bg:#2a1517;--btn-ghost:#242936;--input-bg:#0f1115}
+@media (prefers-color-scheme: light){
+:root:not([data-theme="dark"]){--bg:#f4f5f7;--card:#ffffff;--line:#dde1e8;--fg:#1c2130;
+--dim:#5c6577;--accent:#2f6fe0;--ok:#1f9d55;--warn:#b8860b;--err:#d93025;
+--user-bg:#e3edfb;--user-line:#c6dbf7;--step-bg:#ffffff;--pre-bg:#f0f2f5;--pre-fg:#3a4152;
+--err-bg:#fdecea;--btn-ghost:#e8eaef;--input-bg:#ffffff}}
+:root[data-theme="light"]{--bg:#f4f5f7;--card:#ffffff;--line:#dde1e8;--fg:#1c2130;
+--dim:#5c6577;--accent:#2f6fe0;--ok:#1f9d55;--warn:#b8860b;--err:#d93025;
+--user-bg:#e3edfb;--user-line:#c6dbf7;--step-bg:#ffffff;--pre-bg:#f0f2f5;--pre-fg:#3a4152;
+--err-bg:#fdecea;--btn-ghost:#e8eaef;--input-bg:#ffffff}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e6e9ef;
+--dim:#8b93a7;--accent:#4f8cff;--ok:#3fbf7f;--warn:#e6b450;--err:#e5534b;
+--user-bg:#1c3252;--user-line:#274a75;--step-bg:#12151b;--pre-bg:#0c0e12;--pre-fg:#c3cad9;
+--err-bg:#2a1517;--btn-ghost:#242936;--input-bg:#0f1115}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+font:14px/1.6 -apple-system,"PingFang SC",Menlo,monospace;display:flex;flex-direction:column;height:100vh}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);
+background:var(--card);flex-wrap:wrap}
+h1{font-size:15px;margin:0;font-weight:600}
+h1 span{color:var(--dim);font-weight:400;margin-left:8px;font-size:12px}
+.chip{font-size:12px;padding:2px 9px;border-radius:999px;background:var(--card);color:var(--dim);
+border:1px solid var(--line)}
+.chip b{color:var(--fg);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;background:var(--err)}
+.dot.ok{background:var(--ok)}
+#themeBtn{margin-left:auto;background:var(--btn-ghost);border:1px solid var(--line);color:var(--dim);
+padding:4px 10px;border-radius:999px;cursor:pointer;font-size:13px}
+.backend{display:flex;align-items:center;gap:10px;padding:9px 18px;border-bottom:1px solid var(--line);
+background:var(--step-bg);flex-wrap:wrap;font-size:13px}
+.backend input[type=text],.backend input[type=password]{background:var(--input-bg);border:1px solid var(--line);
+color:var(--fg);padding:5px 8px;border-radius:6px;font-size:12px;width:230px}
+.backend label{display:flex;align-items:center;gap:4px;cursor:pointer}
+#ollamaInfo{color:var(--dim);font-size:12px}
+.workspace{flex:1;display:flex;min-height:0}
+aside#sessionList{display:none;width:220px;border-right:1px solid var(--line);background:var(--step-bg);
+overflow-y:auto;padding:10px 8px;flex-shrink:0}
+main{flex:1;overflow-y:auto;padding:16px 18px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.msg{max-width:880px;padding:10px 14px;border-radius:10px;white-space:pre-wrap;word-break:break-word}
+.msg.user{align-self:flex-end;background:var(--user-bg);border:1px solid var(--user-line)}
+.msg.final{align-self:flex-start;background:var(--card);border:1px solid var(--line)}
+.msg.err{align-self:flex-start;background:var(--err-bg);border:1px solid var(--err);color:var(--err)}
+.msg.partial{opacity:.85}
+.msg.partial::after{content:"（已停止）";color:var(--dim);font-size:12px;margin-left:6px}
+.step{align-self:flex-start;max-width:880px;width:100%;background:var(--step-bg);border:1px solid var(--line);
+border-left:3px solid var(--accent);border-radius:8px;padding:7px 12px;font-size:12.5px;color:var(--dim)}
+.step .t{color:var(--fg)}
+.step.tool{border-left-color:var(--tool)}
+.step.res{border-left-color:var(--ok)}
+.step.note{border-left-color:var(--warn)}
+.step pre{margin:5px 0 2px;padding:7px 9px;background:var(--pre-bg);border-radius:6px;overflow-x:auto;
+white-space:pre-wrap;word-break:break-all;color:var(--pre-fg);font-size:12px;max-height:180px}
+details{margin-top:3px}summary{cursor:pointer;color:var(--warn);font-size:12px}
+footer{display:flex;gap:9px;padding:12px 18px;border-top:1px solid var(--line);background:var(--card)}
+#q{flex:1;background:var(--input-bg);border:1px solid var(--line);color:var(--fg);padding:10px 12px;
+border-radius:8px;font-size:14px}
+button{background:var(--accent);border:0;color:#fff;padding:10px 16px;border-radius:8px;cursor:pointer;
+font-size:14px;font-weight:600}
+button.ghost{background:var(--btn-ghost);color:var(--dim);font-weight:400}
+button.danger{background:var(--err)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.muted{color:var(--dim)}
+@media (max-width:720px){
+  h1 span{display:none}
+  header{gap:8px;padding:10px 12px}
+  .backend{padding:8px 12px}
+  .backend input[type=text],.backend input[type=password]{width:100%}
+  main{padding:12px}
+  footer{padding:10px 12px;flex-wrap:wrap}
+  #q{flex:1 1 100%}
+}
+</style></head><body>
+<header>
+  <h1>AI Agent MVP<span>原理验证 · LLM + 工具调用循环 ≤10 轮</span></h1>
+  <span class="chip" id="ollamaChip"><span class="dot" id="ollamaDot"></span>Ollama 检测中…</span>
+  <span class="chip">轮数 <b id="mTurns">–</b></span>
+  <span class="chip">工具调用 <b id="mTools">–</b></span>
+  <span class="chip">tokens <b id="mTokens">–</b></span>
+  <span class="chip">耗时 <b id="mTime">–</b></span>
+  <button id="themeBtn" title="切换主题">◐</button>
+</header>
+<div class="backend">
+  <b class="muted">后端</b>
+  <label><input type="radio" name="be" value="ollama" checked>本地 Ollama</label>
+  <label><input type="radio" name="be" value="api">自定义 API</label>
+  <span id="ollamaInfo">qwen3.8:27b @127.0.0.1:11434</span>
+  <span id="apiFields" style="display:none;gap:8px">
+    <input type="text" id="baseUrl" placeholder="https://api.deepseek.com（留空用 MVP_BASE_URL）">
+    <input type="password" id="apiKey" placeholder="api key（仅内存，不落盘）">
+    <input type="text" id="model" placeholder="deepseek-chat">
+  </span>
+</div>
+<div class="workspace">
+  <aside id="sessionList"><!-- P5 会话侧栏填充 --></aside>
+  <main id="timeline">
+    <div class="msg final muted">点击右下「▶ 预设任务」跑一次最小验证：agent 会自己 <b>list_dir → read_file</b> 找到你的学习路线图并回答 W3 的 5 个实验。</div>
+  </main>
+</div>
+<footer>
+  <input id="q" placeholder="问点什么，例如：路线图里 W3 网络要做哪几个实验？">
+  <button class="ghost" id="preset">▶ 预设任务</button>
+  <button id="send">发送</button>
+</footer>
+<script src="/app.js"></script></body></html>
