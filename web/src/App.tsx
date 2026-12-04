@@ -3,6 +3,7 @@ import { useAuth } from "./auth";
 import Layout from "./components/Layout";
 import ComparePage from "./pages/Compare";
 import DashboardPage from "./pages/Dashboard";
+import KnowledgePage from "./pages/Knowledge";
 import LoginPage from "./pages/Login";
 import MyCustomersPage from "./pages/MyCustomers";
 
@@ -47,6 +48,14 @@ export default function App() {
         element={
           <Shell>
             <ComparePage />
+          </Shell>
+        }
+      />
+      <Route
+        path="/knowledge"
+        element={
+          <Shell>
+            <KnowledgePage />
           </Shell>
         }
       />

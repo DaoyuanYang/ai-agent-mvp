@@ -6,6 +6,7 @@ const NAV = [
   { to: "/", label: "运营看板", icon: "grid" },
   { to: "/customers", label: "我的客户", icon: "users" },
   { to: "/compare", label: "客户对比", icon: "compare" },
+  { to: "/knowledge", label: "知识库", icon: "book" },
 ];
 
 function Icon({ name, className }: { name: string; className?: string }) {
@@ -32,6 +33,12 @@ function Icon({ name, className }: { name: string; className?: string }) {
         <path d="M10 19V5" />
         <path d="M16 19v-7" />
         <path d="M22 19H2" />
+      </>
+    ),
+    book: (
+      <>
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
       </>
     ),
     logout: (

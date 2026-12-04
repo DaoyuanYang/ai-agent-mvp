@@ -6,7 +6,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import auth, dashboard, health, ingest
+from app.api.routers import auth, dashboard, health, ingest, knowledge
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.db.session import dispose_engine
@@ -40,6 +40,7 @@ def create_app() -> FastAPI:
     app.include_router(dashboard.router, prefix=settings.api_prefix)
     app.include_router(dashboard.my_router, prefix=settings.api_prefix)
     app.include_router(ingest.router, prefix=settings.api_prefix)
+    app.include_router(knowledge.router, prefix=settings.api_prefix)
     app.include_router(health.root_router)
     return app
 

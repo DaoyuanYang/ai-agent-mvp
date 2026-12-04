@@ -75,6 +75,29 @@ curl -X POST http://localhost:8000/api/ingest/quota \
 - `POST /api/ingest/assignments`：按 recordId upsert 客户角色分配（立即生效到行级权限）
 - 未配置 `INGEST_TOKEN` 时本地开放；`APP_ENV=production` 下必须配置
 
+## 知识库 / RAG（P3）
+
+语料来自本地 `xinqidian` 目录（79 份客户全景 + 专题/报告），标题感知切块（400–800 tokens，80 overlap），jieba 分词写 `content_tokens` + `ts_tokens`，bge-m3 向量入 pgvector（HNSW cosine）。
+
+```bash
+uv run python -m scripts.index_knowledge              # 全量/增量导入（hash 未变自动跳过，源文件消失则归档）
+uv run python -m scripts.index_knowledge --no-embed   # 仅关键词索引，不调用 embedding
+uv run python -m scripts.seed_eval_cases              # 生成评测集 v1（40 客户 + 10 专题）
+uv run python -m scripts.eval_rag                     # 跑评测，recall@10 ≥ 0.85 为 PASS
+```
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/knowledge/search?q=&limit=` | 三路召回（向量 + tsquery 关键词 + trigram 子串）RRF 融合，可选 rerank；按权限过滤 |
+| `GET /api/knowledge/documents` | 文档列表（类型/关键词过滤，含切块数） |
+| `GET /api/knowledge/stats` | 文档数 / 切块数 / 已向量化数 / 最后索引时间 |
+| `POST /api/knowledge/reindex` | admin：补齐缺失向量的切块 |
+| `DELETE /api/knowledge/documents/{id}` | admin：软删除文档 |
+
+- 可见性：客户级文档只对名下用户可见；`team` 全团队可见；无法归属客户的文档仅 admin/manager 可见。
+- embedding 走 OpenAI 兼容 `/v1/embeddings`（默认本地 Ollama bge-m3，1024 维）；不可用时降级为纯关键词检索。
+- 前端 `/knowledge` 页：检索结果带来源/章节/路由/分数，文档表带可见性标签。
+
 ## 测试
 
 ```bash
