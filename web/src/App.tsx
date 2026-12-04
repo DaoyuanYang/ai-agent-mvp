@@ -1,9 +1,12 @@
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth";
 import Layout from "./components/Layout";
+import ApprovalsPage from "./pages/Approvals";
+import ChatPage from "./pages/Chat";
 import ComparePage from "./pages/Compare";
 import DashboardPage from "./pages/Dashboard";
 import KnowledgePage from "./pages/Knowledge";
+import OpsPage from "./pages/Ops";
 import LoginPage from "./pages/Login";
 import MyCustomersPage from "./pages/MyCustomers";
 
@@ -48,6 +51,30 @@ export default function App() {
         element={
           <Shell>
             <ComparePage />
+          </Shell>
+        }
+      />
+      <Route
+        path="/chat"
+        element={
+          <Shell>
+            <ChatPage />
+          </Shell>
+        }
+      />
+      <Route
+        path="/approvals"
+        element={
+          <Shell>
+            <ApprovalsPage />
+          </Shell>
+        }
+      />
+      <Route
+        path="/ops"
+        element={
+          <Shell>
+            <OpsPage />
           </Shell>
         }
       />

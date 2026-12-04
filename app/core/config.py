@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     feishu_app_id: str = ""
     feishu_app_secret: str = ""
     feishu_redirect_uri: str = "http://localhost:8000/api/auth/feishu/callback"
+    # Optional bot webhook for approval / report notifications; empty = disabled.
+    feishu_webhook_url: str = ""
 
     # --- llm / embedding ---
     llm_base_url: str = "https://api.deepseek.com/v1"
@@ -49,6 +51,12 @@ class Settings(BaseSettings):
     llm_model_default: str = "deepseek-chat"
     llm_model_reasoner: str = "deepseek-reasoner"
     llm_timeout_s: int = 120
+    llm_max_tokens: int = 2400
+    llm_max_tokens_report: int = 3200
+    # CNY per 1M tokens; local Ollama deployments can set 0.
+    llm_price_input_cny_per_m: float = 2.0
+    llm_price_output_cny_per_m: float = 8.0
+    agent_max_history: int = 12
 
     embedding_provider: str = "openai_compat"  # openai_compat | ollama | fake
     embedding_base_url: str = "http://localhost:11434/v1"

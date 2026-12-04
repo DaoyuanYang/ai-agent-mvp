@@ -82,7 +82,7 @@ curl -X POST http://localhost:8000/api/ingest/quota \
 ```bash
 uv run python -m scripts.index_knowledge              # 全量/增量导入（hash 未变自动跳过，源文件消失则归档）
 uv run python -m scripts.index_knowledge --no-embed   # 仅关键词索引，不调用 embedding
-uv run python -m scripts.seed_eval_cases              # 生成评测集 v1（40 客户 + 10 专题）
+uv run python -m scripts.seed_eval_cases              # 生成评测集（100 题：80 客户 + 20 专题）
 uv run python -m scripts.eval_rag                     # 跑评测，recall@10 ≥ 0.85 为 PASS
 ```
 
@@ -104,3 +104,83 @@ uv run python -m scripts.eval_rag                     # 跑评测，recall@10 �
 uv run pytest -q                 # 单元测试
 uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 ```
+
+## AI 助手（P4）
+
+`POST /api/chat` 以 SSE 返回一次 agent 运行，事件序列：
+
+`session` → `step`(router/tool_call/tool_result) → `token`(content|reasoning) → `citation` → `chart` → `approval_required` → `final` → `done`；异常时 `error`；用户停止或断连时 `stopped`。
+
+| 端点 | 说明 |
+|---|---|
+| `POST /api/chat` | `{session_id?, content}`；未带 session 时自动建会话并先发 `session` 事件 |
+| `POST /api/chat/{run_id}/stop` | 停止当前运行（进程内事件，200ms 轮询生效，实测 <1s） |
+| `GET/POST /api/sessions` | 会话列表 / 新建 |
+| `GET/DELETE /api/sessions/{id}` | 会话消息历史 / 删除 |
+| `POST /api/feedback` | `{run_id, rating: "up"|"down", comment?}` |
+
+- 编排拓扑：`router → 意图工具 → synthesize → 审批闸门`（`app/agent/graph.py`，自研 async generator；见 [ADR 0001](docs/adr/0001-agent-orchestrator.md)）。
+- 意图：知识问答、用量分析、额度预警、用量预测、报告生成、客户组合、商机测算；规则路由，实体（客户名/时间范围）抽取出错会走 clarify。
+- 所有数字来自 SQL 工具（`biz` 只读），LLM 只负责叙述；回答中的 `[n]` 对应 `citation` 事件，前端可点击。
+- 权限：`member` 提问未授权客户会被工具拒绝并返回「不在你的可见范围内」；`run_sql` 仅 admin/manager。
+- 停止/断连：客户端断开后由后台任务把 run 落库为 `stopped / client_disconnected`，不会残留 `running`。
+- 成本：每个 run 记录 token 与 `cost_cny`（价目表见 `.env` 的 `LLM_PRICE_*`）。
+- 前端 `/chat`：会话侧栏、步骤胶囊、思考过程折叠、ECharts 图表、引用列表、审批卡、点赞/点踩。
+
+> 本地 `qwen3.8:27b` 是推理模型，会消耗 token 预算在隐藏推理上；预算由 `LLM_MAX_TOKENS`（默认 2400）与 `LLM_MAX_TOKENS_REPORT`（报告，3200）控制。空正文会显式失败并提示重试，不会生成空报告。
+
+## 报告审批 / HITL（P5）
+
+`report` 意图在生成草稿后创建审批单（幂等键 `report:{run_id}`，24h 过期），run 进入 `waiting_approval`；审批后 run 收尾为 `done`/`rejected`。
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/approvals?status=pending` | 审批收件箱（manager/admin 看全部，member 看自己发起） |
+| `GET /api/approvals/{id}` | 详情：草稿全文、引用、发起人、过期时间 |
+| `POST /api/approvals/{id}/decide` | `{decision: "approve"|"reject", comment?}`；仅 manager/admin，禁止审批自己的申请（admin 例外） |
+
+- 审计：`approval.create` / `approval.approved` / `approval.rejected` 写入 `agent.audit_logs`。
+- 通知：配置 `FEISHU_WEBHOOK_URL` 后审批结果发送飞书群机器人；未配置时 `sendStatus=disabled`（不阻塞审批）。
+- 前端 `/approvals`：待办/全部两个视图，草稿预览、引用、审批意见、结果横幅（含通知状态）。
+
+## 分析与预测（P6）
+
+- **用量预测**：按客户×产品日序列做星期调整线性趋势，输出 7/30/90 天点预测 + 80% 区间；数据稀疏/置信度低时回答中显式标注。
+- **额度预警**：`forecast_progress / time_progress` 排序，附 burn rate 与剩余额度。
+- **商机测算**：L1 存量保盘（服务单 ARR × 续约系数）、L2 配额扩容（`AI 通包 ARR × (forecast/time − 1) × 紧迫度`，按 tier 封顶）、L3 行业 cross-sell；输出保守/中性/激进三档与依据字段。
+- **客户组合红黄绿**：burn ratio ≥1.5 危险 / ≥1.2 偏快 / ≤0.5 利用不足；30 天趋势 ≤−30% 关注、≤−50% 风险；HHI ≥0.6 单产品依赖。
+- 图表以 ECharts option 形式通过 `chart` 事件下发，前端直接渲染。
+
+## 运营指标（P7）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/ops/summary?days=7` | runs / 成功率 / p50 / p95 / tokens / 成本 / 待审批数 |
+| `GET /api/ops/quality?days=7` | 点赞率、审批通过率、知识库规模、最近一次评测指标（含分类别） |
+| `GET /api/ops/costs?days=30` | 按日成本、按意图、按用户 |
+
+- 前端 `/ops`（仅 admin/manager）：KPI 卡、质量卡、日成本折线、按意图/用户表。
+- 准确率分三路展示、不混为一个数：用户点赞/点踩、评测集分数、数据类回答可复算性。
+- 数据基准日以 `freshness()` 的 `dataMaxDate` 为准，不依赖系统时间。
+
+## 评测（P7）
+
+```bash
+uv run python -m scripts.seed_eval_cases   # 100 题（80 客户 + 20 专题），幂等
+uv run python -m scripts.eval_rag          # 混合检索 recall@10 / recall@5 / MRR
+```
+
+结果写入 `agent.eval_runs`，`/api/ops/quality` 与 `/ops` 页展示；`recall@10 < 0.85` 时脚本退出码 2，可作为 CI 门禁。当前基线：100 题 recall@10 = 1.000、MRR ≈ 0.98（模板化问题，属乐观基线；后续应补人工问题集）。
+
+## 部署（Docker Compose）
+
+```bash
+cp deploy/.env.example deploy/.env      # 填真实值；密码三处保持一致
+chmod +x deploy/*.sh deploy/postgres/*.sh
+docker compose up -d --build
+```
+
+- 服务：`postgres`(pgvector) / `redis` / `api`(uvicorn×2，入口自动迁移+授权) / `worker`(arq 夜间索引) / `web`(nginx+SPA) / `backup`(每日 pg_dump，保留 14 天)。
+- 首次空卷执行 `deploy/postgres/init-roles.sh`：装扩展并建 `app_rw` / `agent_readonly`。
+- SSE 已在 `deploy/nginx.conf` 关闭缓冲；`/api/chat` 读超时 600s。
+- 运维、故障排查、上线清单见 [docs/RUNBOOK.md](docs/RUNBOOK.md)。

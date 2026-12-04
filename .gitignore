@@ -14,3 +14,5 @@ dist/
 legacy/mvp/sessions/
 legacy/mvp/workspace/output/*
 !legacy/mvp/workspace/output/.gitkeep
+data/
+*.log

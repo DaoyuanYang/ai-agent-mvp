@@ -2,11 +2,14 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { ROLE_LABEL } from "../lib/format";
 
-const NAV = [
+const NAV: { to: string; label: string; icon: string; roles?: string[] }[] = [
+  { to: "/chat", label: "AI 助手", icon: "chat" },
   { to: "/", label: "运营看板", icon: "grid" },
   { to: "/customers", label: "我的客户", icon: "users" },
   { to: "/compare", label: "客户对比", icon: "compare" },
+  { to: "/approvals", label: "审批", icon: "check" },
   { to: "/knowledge", label: "知识库", icon: "book" },
+  { to: "/ops", label: "运营指标", icon: "pulse", roles: ["admin", "manager"] },
 ];
 
 function Icon({ name, className }: { name: string; className?: string }) {
@@ -48,6 +51,23 @@ function Icon({ name, className }: { name: string; className?: string }) {
         <path d="M21 12H9" />
       </>
     ),
+    chat: (
+      <>
+        <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.6 9.6 0 0 1-3.8-.9L3 21l1.9-4.4a8.2 8.2 0 0 1-1-3.9A8.4 8.4 0 0 1 12 4.3a8.4 8.4 0 0 1 9 7.2z" />
+        <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01" />
+      </>
+    ),
+    check: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <path d="M8.5 12.2l2.4 2.4 4.6-5" />
+      </>
+    ),
+    pulse: (
+      <>
+        <path d="M3 12h4l2.5-6 4 12 2.5-6h5" />
+      </>
+    ),
   };
   return (
     <svg
@@ -67,6 +87,9 @@ function Icon({ name, className }: { name: string; className?: string }) {
 export default function Layout({ children }: { children: React.ReactNode }) {
   const { me, logout } = useAuth();
   const navigate = useNavigate();
+  const nav = NAV.filter(
+    (item) => !item.roles || item.roles.includes(me?.user.role ?? ""),
+  );
 
   const handleLogout = async () => {
     await logout();
@@ -86,7 +109,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <nav className="flex-1 space-y-1 px-3 py-2">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -136,7 +159,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               鑫
             </div>
             <nav className="flex gap-1">
-              {NAV.map((item) => (
+              {nav.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
