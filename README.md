@@ -21,6 +21,14 @@ uv run uvicorn app.main:app --reload
 
 `GET /api/health` 检视 DB / Redis / LLM / embedding 各组件状态。
 
+## 登录与权限
+
+- 生产：飞书 OAuth（`GET /api/auth/feishu/login`，需配置 `FEISHU_APP_ID/SECRET`）
+- 本地：`POST /api/auth/dev-login {"name":"local","role":"admin"}`（`APP_ENV=production` 时返回 404）
+- 会话：httpOnly Cookie `xq_at`（JWT）；`GET /api/me` 查看当前用户与可见客户数
+- 权限：`admin` / `manager` 全量；`member` 按 `biz.customer_assignments` 的 FDE/FDE-B/CSM/RM 做行级过滤
+- 首个管理员：`uv run python -m scripts.set_user_role --name 张三 --role admin`
+
 ## 数据导入（2026-07-17 生产快照）
 
 ```bash
@@ -29,6 +37,32 @@ uv run python -m scripts.import_dashboard \
 ```
 
 导入完成后脚本输出对账报告（行数、唯一键、total 合计），并写入 `biz.import_runs`。
+
+## 看板接口（P2）
+
+| 端点 | 说明 |
+|---|---|
+| `GET /api/dashboard/customers` | 客户列表 + 行业字典，支持 `industries_l1/l2`、`search` |
+| `GET /api/dashboard/overview?from=&to=` | 全客户合计，返回 dates/series/kpi/peakDay/topProducts |
+| `GET /api/dashboard/customers/{name}?from=&to=` | 单客户看板数据（同旧妙搭契约） |
+| `GET /api/dashboard/customers/{name}/quota-summary` | C360 配额快照 + burn rate |
+| `GET /api/dashboard/compare?names=a,b` | 最多 5 家客户对比 |
+| `GET /api/my-customers` | 当前用户名下客户（含角色矩阵与配额严重度） |
+
+所有接口按登录用户做行级过滤；`member` 只能看到 `customer_assignments` 中与自己相关的客户。
+
+## 数据推送（ingest，C360 契约）
+
+```bash
+curl -X POST http://localhost:8000/api/ingest/quota \
+  -H 'Authorization: Bearer $INGEST_TOKEN' -H 'Content-Type: application/json' \
+  -d '{"source":"c360","records":[{"recordId":"r1","customerName":"客户A","recordDate":"2026-07-20","total":120,"miaoda":80}]}'
+```
+
+- `POST /api/ingest/quota`：clean → recordId 去重 → 业务键去重 → upsert（返回与旧看板一致的 stats）
+- `POST /api/ingest/quota-summary`：按 recordId upsert 配额快照
+- `POST /api/ingest/assignments`：按 recordId upsert 客户角色分配（立即生效到行级权限）
+- 未配置 `INGEST_TOKEN` 时本地开放；`APP_ENV=production` 下必须配置
 
 ## 测试
 

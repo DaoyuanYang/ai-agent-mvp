@@ -32,10 +32,11 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     # --- auth ---
-    jwt_secret: str = "dev-insecure-secret-change-me"
+    jwt_secret: str = "dev-insecure-secret-change-me-0123456789abcdef"
     jwt_ttl_hours: int = 168
     cookie_secure: bool = False
     cors_origins: str = "http://localhost:5173"
+    post_login_redirect: str = "/"
 
     # --- feishu ---
     feishu_app_id: str = ""

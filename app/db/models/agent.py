@@ -43,7 +43,7 @@ class User(Base):
     name: Mapped[str] = mapped_column(Text, nullable=False)
     email: Mapped[str | None] = mapped_column(Text)
     avatar_url: Mapped[str | None] = mapped_column(Text)
-    role: Mapped[str] = mapped_column(Text, nullable=False, server_default="viewer")
+    role: Mapped[str] = mapped_column(Text, nullable=False, server_default="member")
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
     scope_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
     last_login_at: Mapped[datetime | None] = mapped_column(_TS)
