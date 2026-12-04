@@ -3,7 +3,7 @@
 鑫企点内部 AI 运营平台：客户 AI 用量看板 + 企业级 RAG + LangGraph Agent + 人工审批（HITL）。
 
 - 后端：FastAPI · SQLAlchemy 2 (async) · PostgreSQL 16 + pgvector · Redis · LangGraph
-- 前端：React 19 + Vite + TypeScript + ECharts（`web/`，P2 起填充）
+- 前端：React 19 + Vite + TypeScript + ECharts（`web/`）
 - 部署：Docker Compose（`deploy/`）
 - 设计文档：见 `docs/`；早期原理验证版 MVP 归档在 [`legacy/mvp`](legacy/mvp/README.zh-CN.md)
 
@@ -20,6 +20,17 @@ uv run uvicorn app.main:app --reload
 ```
 
 `GET /api/health` 检视 DB / Redis / LLM / embedding 各组件状态。
+
+### 前端（`web/`）
+
+```bash
+cd web
+npm install
+npm run dev     # http://localhost:5173，/api 代理到 http://localhost:8000
+npm run build   # 类型检查 + 产物到 web/dist
+```
+
+页面：运营看板（客户切换 / 时间范围 / 堆叠面积图 / KPI / 产品结构 / 额度预警 / CSV 导出）、我的客户、客户对比（最多 5 家）。本地登录用登录页的「开发登录」，生产走飞书 OAuth。
 
 ## 登录与权限
 
