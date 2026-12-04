@@ -1,0 +1,16 @@
+# Product column mapping for biz.customer_ai_quota.
+# The 2026-07-17 snapshot uses Chinese headers; keep this mapping in one place.
+products:
+  bitable_ai: 多维表格 AI
+  miaoda: 妙搭
+  doc_ai_summary: 文档 AI 速览
+  smart_minutes: 智能纪要
+  knowledge_qa: 知识问答
+  feishu_openclaw: 飞书 OpenClaw
+  feishu_apaas: 飞书 aPaaS
+  aily_pro: 飞书 aily 专业版
+  aily_dedicated: 飞书 aily 专用额度
+  aily_app: 飞书 aily 应用
+  aily_companion: 飞书 aily 智能伙伴
+  aily_agent: 飞书 aily 智能体
+  feishu_project_ai: 飞书项目 AI

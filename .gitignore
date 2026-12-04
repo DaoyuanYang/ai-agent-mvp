@@ -3,6 +3,14 @@ __pycache__/
 .venv/
 venv/
 .DS_Store
-sessions/
-workspace/output/*
-!workspace/output/.gitkeep
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.env
+*.local
+node_modules/
+dist/
+legacy/mvp/sessions/
+legacy/mvp/workspace/output/*
+!legacy/mvp/workspace/output/.gitkeep

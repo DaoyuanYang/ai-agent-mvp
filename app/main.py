@@ -1,0 +1,42 @@
+"""FastAPI application factory."""
+
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api.routers import health
+from app.core.config import get_settings
+from app.core.logging import configure_logging
+from app.db.session import dispose_engine
+
+log = structlog.get_logger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    configure_logging()
+    log.info("app_start", env=settings.app_env)
+    yield
+    await dispose_engine()
+    log.info("app_stop")
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(title="Xinqidian AI Operations Platform", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(health.router, prefix=settings.api_prefix)
+    app.include_router(health.root_router)
+    return app
+
+
+app = create_app()
