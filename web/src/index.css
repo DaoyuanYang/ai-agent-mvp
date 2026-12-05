@@ -32,6 +32,8 @@
   --color-accent-soft: var(--xq-accent-soft);
   --color-accent-soft-strong: var(--xq-accent-soft-strong);
   --color-accent-ring: var(--xq-accent-ring);
+  --color-accent-line: var(--xq-accent-line);
+  --color-accent-line-strong: var(--xq-accent-line-strong);
   --color-scrollbar: var(--xq-scrollbar);
 }
 
@@ -53,6 +55,8 @@
   --xq-accent-soft: #eef2ff;
   --xq-accent-soft-strong: #e0e7ff;
   --xq-accent-ring: #e0e7ff;
+  --xq-accent-line: #c7d2fe;
+  --xq-accent-line-strong: #a5b4fc;
   --xq-scrollbar: #cbd5e1;
 }
 
@@ -74,6 +78,8 @@
   --xq-accent-soft: #1c2340;
   --xq-accent-soft-strong: #232c52;
   --xq-accent-ring: #2b3563;
+  --xq-accent-line: #3a437a;
+  --xq-accent-line-strong: #4c5a9e;
   --xq-scrollbar: #3a4352;
 }
 
@@ -155,6 +161,6 @@ body {
     @apply rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300;
   }
   .alert-accent {
-    @apply rounded-lg border border-accent/30 bg-accent-soft text-accent-fg;
+    @apply rounded-lg border border-accent-line bg-accent-soft text-accent-fg;
   }
 }

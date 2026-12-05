@@ -60,7 +60,7 @@ export default function LoginPage() {
       </div>
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-2">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600 text-lg font-semibold text-white shadow-lg shadow-accent/25">
+          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-600 text-lg font-semibold text-white shadow-lg shadow-indigo-500/25">
             鑫
           </div>
           <div className="text-lg font-semibold tracking-tight text-fg">

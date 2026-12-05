@@ -406,7 +406,7 @@ function QuotaMetricBlock({
 }) {
   if (!metric) {
     return (
-      <div className="rounded-lg border border-line-subtle bg-surface-muted/60 p-3.5">
+      <div className="rounded-lg border border-line-subtle bg-surface-muted p-3.5">
         <div className="text-xs font-medium text-fg-subtle">{title}</div>
         <div className="mt-2 text-xs text-fg-faint">无该额度数据</div>
       </div>
@@ -429,7 +429,7 @@ function QuotaMetricBlock({
   const style = SEVERITY_STYLE[severity];
 
   return (
-    <div className="rounded-lg border border-line-subtle bg-surface-muted/60 p-3.5">
+    <div className="rounded-lg border border-line-subtle bg-surface-muted p-3.5">
       <div className="flex items-baseline justify-between">
         <div className="text-xs font-medium text-fg-subtle">{title}</div>
         <div className="text-[11px] tabular-nums text-fg-faint">

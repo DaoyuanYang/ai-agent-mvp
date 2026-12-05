@@ -212,7 +212,7 @@ function StepChips({ steps }: { steps: StepInfo[] }) {
               error
                 ? "border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
                 : running
-                  ? "border-accent/30 bg-accent-soft text-accent"
+                  ? "border-accent-line bg-accent-soft text-accent"
                   : "border-line bg-surface-muted text-fg-subtle"
             }`}
           >
@@ -280,7 +280,7 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
           </div>
         ))}
         {message.citations.length > 0 && (
-          <div className="rounded-lg border border-line-subtle bg-surface-muted/60 p-2.5">
+          <div className="rounded-lg border border-line-subtle bg-surface-muted p-2.5">
             <button
               onClick={() => setShowCitations((value) => !value)}
               className="text-[11px] font-medium text-fg-subtle hover:text-fg-muted"
@@ -695,7 +695,7 @@ export default function ChatPage() {
                   <button
                     key={item}
                     onClick={() => send(item)}
-                    className="rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-xs text-fg-muted transition hover:border-accent/40 hover:bg-accent-soft hover:text-accent-fg"
+                    className="rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-xs text-fg-muted transition hover:border-accent-line hover:bg-accent-soft hover:text-accent-fg"
                   >
                     {item}
                   </button>
@@ -728,7 +728,7 @@ export default function ChatPage() {
               onKeyDown={onKeyDown}
               rows={2}
               placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-sm text-fg outline-none transition focus:border-accent/50 focus:ring-2 focus:ring-accent-ring"
+              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-sm text-fg outline-none transition focus:border-accent-line-strong focus:ring-2 focus:ring-accent-ring"
             />
             {streaming ? (
               <button

@@ -154,7 +154,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="md:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-surface/85 px-4 backdrop-blur md:justify-end md:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-surface px-4 backdrop-blur md:justify-end md:px-6">
           <div className="flex items-center gap-3 md:hidden">
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-indigo-600 text-xs font-semibold text-white">
               鑫

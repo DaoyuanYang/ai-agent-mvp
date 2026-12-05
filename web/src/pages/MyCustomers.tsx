@@ -139,7 +139,7 @@ export default function MyCustomersPage() {
                   return (
                     <tr
                       key={`${row.customerId}-${row.customerName}`}
-                      className="border-b border-line-subtle last:border-0 hover:bg-surface-muted/60"
+                      className="border-b border-line-subtle last:border-0 hover:bg-surface-muted"
                     >
                       <td className="px-4 py-3">
                         <div className="font-medium text-fg">

@@ -192,7 +192,7 @@ export default function KnowledgePage() {
                 {documents.map((document) => (
                   <tr
                     key={document.id}
-                    className="border-b border-line-subtle last:border-0 hover:bg-surface-muted/60"
+                    className="border-b border-line-subtle last:border-0 hover:bg-surface-muted"
                   >
                     <td className="max-w-[360px] px-4 py-2.5">
                       <div className="truncate font-medium text-fg-muted">{document.title}</div>

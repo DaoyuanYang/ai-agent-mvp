@@ -196,7 +196,7 @@ export default function ApprovalsPage() {
                 </div>
               </div>
 
-              <div className="max-h-[46vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-subtle bg-surface-muted/60 p-3.5 text-[13px] leading-relaxed text-fg-muted">
+              <div className="max-h-[46vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-subtle bg-surface-muted p-3.5 text-[13px] leading-relaxed text-fg-muted">
                 {selected.draft ?? "（无草稿内容）"}
               </div>
 
@@ -237,7 +237,7 @@ export default function ApprovalsPage() {
                     onChange={(event) => setComment(event.target.value)}
                     rows={2}
                     placeholder="审批意见（可选，拒绝时建议填写）"
-                    className="w-full resize-none rounded-lg border border-line px-3 py-2 text-xs outline-none focus:border-accent/50 focus:ring-2 focus:ring-accent-ring"
+                    className="w-full resize-none rounded-lg border border-line px-3 py-2 text-xs outline-none focus:border-accent-line-strong focus:ring-2 focus:ring-accent-ring"
                   />
                   <div className="flex gap-2">
                     <button
