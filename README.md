@@ -1,11 +1,12 @@
 # Xinqidian AI Operations Platform
 
-鑫企点内部 AI 运营平台：客户 AI 用量看板 + 企业级 RAG + LangGraph Agent + 人工审批（HITL）。
+鑫企点内部 AI 运营平台：客户 AI 用量看板 + 企业级 RAG + 规则路由 Agent + 人工审批（HITL）。
 
-- 后端：FastAPI · SQLAlchemy 2 (async) · PostgreSQL 16 + pgvector · Redis · LangGraph
+- 后端：FastAPI · SQLAlchemy 2 (async) · PostgreSQL 16 + pgvector · Redis · arq
+- Agent：自研 async generator（router → 工具 → synthesize → 审批闸门），见 [ADR 0001](docs/adr/0001-agent-orchestrator.md)
 - 前端：React 19 + Vite + TypeScript + ECharts（`web/`）
 - 部署：Docker Compose（`deploy/`）
-- 设计文档：见 `docs/`；早期原理验证版 MVP 归档在 [`legacy/mvp`](legacy/mvp/README.zh-CN.md)
+- 文档入口：[docs/README.md](docs/README.md)；早期原理验证版 MVP 归档在 [`legacy/mvp`](legacy/mvp/README.zh-CN.md)
 
 ## 本地开发（macOS）
 
@@ -30,7 +31,7 @@ npm run dev     # http://localhost:5173，/api 代理到 http://localhost:8000
 npm run build   # 类型检查 + 产物到 web/dist
 ```
 
-页面：运营看板（客户切换 / 时间范围 / 堆叠面积图 / KPI / 产品结构 / 额度预警 / CSV 导出）、我的客户、客户对比（最多 5 家）。本地登录用登录页的「开发登录」，生产走飞书 OAuth。
+页面：运营看板（客户切换 / 时间范围 / 堆叠面积图 / KPI / 产品结构 / 额度预警 / CSV 导出）、我的客户、客户对比（最多 5 家）、AI 助手、审批、知识库、运营指标（admin/manager）。本地登录用登录页的「开发登录」，生产走飞书 OAuth。
 
 ## 登录与权限
 
@@ -92,7 +93,7 @@ uv run python -m scripts.eval_rag                     # 跑评测，recall@10 �
 | `GET /api/knowledge/documents` | 文档列表（类型/关键词过滤，含切块数） |
 | `GET /api/knowledge/stats` | 文档数 / 切块数 / 已向量化数 / 最后索引时间 |
 | `POST /api/knowledge/reindex` | admin：补齐缺失向量的切块 |
-| `DELETE /api/knowledge/documents/{id}` | admin：软删除文档 |
+| `DELETE /api/knowledge/documents/{id}` | admin：硬删除文档及其切块 |
 
 - 可见性：客户级文档只对名下用户可见；`team` 全团队可见；无法归属客户的文档仅 admin/manager 可见。
 - embedding 走 OpenAI 兼容 `/v1/embeddings`（默认本地 Ollama bge-m3，1024 维）；不可用时降级为纯关键词检索。
@@ -109,15 +110,15 @@ uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 
 `POST /api/chat` 以 SSE 返回一次 agent 运行，事件序列：
 
-`session` → `step`(router/tool_call/tool_result) → `token`(content|reasoning) → `citation` → `chart` → `approval_required` → `final` → `done`；异常时 `error`；用户停止或断连时 `stopped`。
+`session` → `step`（`node=router|tool`，`status=start|done`）→ `token`(content\|reasoning) → `citation` → `chart` → `approval_required` → `final` → `done`；异常时 `error`。**没有独立的 `stopped` 事件**：停止/断连通过 `final.status=stopped` 表达，前端在点击停止时本地标记「已停止」。
 
 | 端点 | 说明 |
 |---|---|
-| `POST /api/chat` | `{session_id?, content}`；未带 session 时自动建会话并先发 `session` 事件 |
+| `POST /api/chat` | `{message, sessionId?}`；未带 sessionId 时自动建会话并先发 `session` 事件 |
 | `POST /api/chat/{run_id}/stop` | 停止当前运行（进程内事件，200ms 轮询生效，实测 <1s） |
 | `GET/POST /api/sessions` | 会话列表 / 新建 |
-| `GET/DELETE /api/sessions/{id}` | 会话消息历史 / 删除 |
-| `POST /api/feedback` | `{run_id, rating: "up"|"down", comment?}` |
+| `GET/DELETE /api/sessions/{id}` | 会话消息历史 / 软删除 |
+| `POST /api/feedback` | `{runId, rating: 1\|0\|-1, reason?}` |
 
 - 编排拓扑：`router → 意图工具 → synthesize → 审批闸门`（`app/agent/graph.py`，自研 async generator；见 [ADR 0001](docs/adr/0001-agent-orchestrator.md)）。
 - 意图：知识问答、用量分析、额度预警、用量预测、报告生成、客户组合、商机测算；规则路由，实体（客户名/时间范围）抽取出错会走 clarify。
@@ -137,7 +138,7 @@ uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 |---|---|
 | `GET /api/approvals?status=pending` | 审批收件箱（manager/admin 看全部，member 看自己发起） |
 | `GET /api/approvals/{id}` | 详情：草稿全文、引用、发起人、过期时间 |
-| `POST /api/approvals/{id}/decide` | `{decision: "approve"|"reject", comment?}`；仅 manager/admin，禁止审批自己的申请（admin 例外） |
+| `POST /api/approvals/{id}/decide` | `{decision: "approved"|"rejected", comment?}`；仅 manager/admin，禁止审批自己的申请（admin 例外） |
 
 - 审计：`approval.create` / `approval.approved` / `approval.rejected` 写入 `agent.audit_logs`。
 - 通知：配置 `FEISHU_WEBHOOK_URL` 后审批结果发送飞书群机器人；未配置时 `sendStatus=disabled`（不阻塞审批）。
@@ -147,8 +148,8 @@ uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 
 - **用量预测**：按客户×产品日序列做星期调整线性趋势，输出 7/30/90 天点预测 + 80% 区间；数据稀疏/置信度低时回答中显式标注。
 - **额度预警**：`forecast_progress / time_progress` 排序，附 burn rate 与剩余额度。
-- **商机测算**：L1 存量保盘（服务单 ARR × 续约系数）、L2 配额扩容（`AI 通包 ARR × (forecast/time − 1) × 紧迫度`，按 tier 封顶）、L3 行业 cross-sell；输出保守/中性/激进三档与依据字段。
-- **客户组合红黄绿**：burn ratio ≥1.5 危险 / ≥1.2 偏快 / ≤0.5 利用不足；30 天趋势 ≤−30% 关注、≤−50% 风险；HHI ≥0.6 单产品依赖。
+- **商机测算**：L1 存量保盘（服务单 ARR × 续约系数）、L2 配额扩容（`AI 通包 ARR × (forecast/time − 1) × 紧迫度`，按 30% ARR 封顶）、L3 行业 cross-sell；输出保守/中性/激进三档与依据字段。**L3 的行业 SKU 矩阵尚未接入，当前恒为 0 并标注原因**。
+- **客户组合红黄绿**：burn ratio ≥1.5 红 / ≥1.2 黄；预测进度 ≥100% 红 / ≥80% 黄；30 天趋势 ≤−50% 红 / ≤−30% 黄；HHI ≥0.6 单产品依赖；主协议 ≤90 天到期红 / ≤180 天黄；90 天无用量标为「未知」。
 - 图表以 ECharts option 形式通过 `chart` 事件下发，前端直接渲染。
 
 ## 运营指标（P7）
@@ -156,7 +157,7 @@ uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 | 端点 | 说明 |
 |---|---|
 | `GET /api/ops/summary?days=7` | runs / 成功率 / p50 / p95 / tokens / 成本 / 待审批数 |
-| `GET /api/ops/quality?days=7` | 点赞率、审批通过率、知识库规模、最近一次评测指标（含分类别） |
+| `GET /api/ops/quality?days=30` | 点赞率、审批通过率、知识库规模、最近一次评测指标（含分类别） |
 | `GET /api/ops/costs?days=30` | 按日成本、按意图、按用户 |
 
 - 前端 `/ops`（仅 admin/manager）：KPI 卡、质量卡、日成本折线、按意图/用户表。
@@ -177,10 +178,12 @@ uv run python -m scripts.eval_rag          # 混合检索 recall@10 / recall@5 /
 ```bash
 cp deploy/.env.example deploy/.env      # 填真实值；密码三处保持一致
 chmod +x deploy/*.sh deploy/postgres/*.sh
-docker compose up -d --build
+docker compose --env-file deploy/.env up -d --build
 ```
+
+> `env_file` 只注入容器，不参与 compose 的 `${VAR}` 插值；三个数据库密码与端口必须用 `--env-file deploy/.env` 传入，否则会报 `POSTGRES_PASSWORD required`。
 
 - 服务：`postgres`(pgvector) / `redis` / `api`(uvicorn×2，入口自动迁移+授权) / `worker`(arq 夜间索引) / `web`(nginx+SPA) / `backup`(每日 pg_dump，保留 14 天)。
 - 首次空卷执行 `deploy/postgres/init-roles.sh`：装扩展并建 `app_rw` / `agent_readonly`。
 - SSE 已在 `deploy/nginx.conf` 关闭缓冲；`/api/chat` 读超时 600s。
-- 运维、故障排查、上线清单见 [docs/RUNBOOK.md](docs/RUNBOOK.md)。
+- 运维、故障排查、上线清单见 [docs/RUNBOOK.md](docs/RUNBOOK.md)；环境变量与备份恢复见 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)。
