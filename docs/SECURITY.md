@@ -123,6 +123,7 @@ OR fde_name / csm_name / rm_name = users.name
 - 所有对外响应在序列化边界统一脱敏：`/api/dashboard/*`、`/api/my-customers`、`/api/me/customers`、`/api/chat`（含 SSE）、`/api/sessions/*`、`/api/approvals/*`、`/api/knowledge/*`。真实名称不会出现在 JSON、SSE、CSV 导出来源或报告草稿中。
 - 别名是稳定的：同一用户可见客户按名称排序后依次映射为 `客户A`、`客户B`……；不可见客户仍会被分配后续别名，避免团队/公开知识库片段泄露名称。同一响应/会话内同一客户始终使用同一别名。
 - 请求参数（看板路径、`compare?names=`、知识库 `customer`/`q`）接受别名，服务端在内部映射回真实名称后再查询；映射表只存在于进程内存，不写入响应、prompt、日志或前端 payload。
+- 映射按请求重算，不落库、不写 Cookie，因此不需要迁移或清理敏感映射表；别名编号随用户可见集合变化，但在同一响应/会话内稳定。
 - Agent 的 prompt、工具结果、引用、历史、模型输出与报告草稿全部脱敏；SSE 的 `step`/`citation`/`chart`/`token`/`final` 事件使用同一别名。流式输出按“可能成为客户名的后缀”缓冲，避免名称跨 token 分片泄露。
 - 结构化日志通过 structlog 处理器统一替换客户名（包含异常文本、`source_key` 等字段）。进程启动、认证请求与索引任务都会刷新名称表。
 - 数值字段（`total`、`quota`、`burn`、`changePct`、预测值等）不做任何改写；权限模型不变。
