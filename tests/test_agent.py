@@ -447,5 +447,6 @@ async def _top_customer(db) -> str:
             .limit(1)
         )
     ).first()
-    assert row is not None
+    if row is None:
+        pytest.skip("no biz.customer_ai_quota rows; import the snapshot to run this turn test")
     return row[0]
