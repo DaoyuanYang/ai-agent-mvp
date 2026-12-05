@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routers import (
+    agent,
     approvals,
     auth,
     chat,
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     app.include_router(chat.router, prefix=settings.api_prefix)
     app.include_router(chat.sessions_router, prefix=settings.api_prefix)
     app.include_router(chat.feedback_router, prefix=settings.api_prefix)
+    app.include_router(agent.router, prefix=settings.api_prefix)
     app.include_router(approvals.router, prefix=settings.api_prefix)
     app.include_router(ops.router, prefix=settings.api_prefix)
     app.include_router(health.root_router)

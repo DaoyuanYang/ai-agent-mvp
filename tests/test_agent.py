@@ -7,9 +7,10 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import delete, func, select
 
-from app.agent.graph import TurnContext, run_turn
+from app.agent.graph import TurnContext
 from app.agent.llm import FakeChatClient
 from app.agent.router import CustomerRef, parse_timeframe, route
+from app.agent.runtime import NativeRuntime
 from app.agent.tools import get_anchor
 from app.analytics.forecast import SeriesPoint, forecast
 from app.analytics.opportunity import score as score_opportunity
@@ -248,7 +249,7 @@ async def env():
 
 
 async def _collect(ctx: TurnContext) -> list[tuple[str, dict]]:
-    return [event async for event in run_turn(ctx)]
+    return [event async for event in NativeRuntime().run(ctx)]
 
 
 def _ctx(db, user, session, run, question, answer="测试回答 [1]"):

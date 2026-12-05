@@ -21,10 +21,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import prompts, tools
+from app.agent.cancellation import clear as clear_cancel
 from app.agent.llm import ChatClient, LLMError, LLMUsage, estimate_cost
 from app.agent.router import Route, load_customer_refs
 from app.agent.router import route as route_question
-from app.agent.runtime import clear as clear_cancel
 from app.core.config import get_settings
 from app.db.models.agent import Message, Run, RunStep, Session, User
 

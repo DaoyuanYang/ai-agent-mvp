@@ -71,10 +71,10 @@ nginx 对 `/api/chat` 关闭代理缓冲（`proxy_buffering off`、`proxy_read_t
 `POST /api/chat` 在一个请求内完成「落库 → 路由 → 工具 → 合流 → 落库」：
 
 1. 校验/创建会话，插入 `agent.sessions`、`agent.runs`（`status=running`）与用户消息。
-2. `StreamingResponse` 先发 `session` 事件；随后打开独立数据库会话执行 `run_turn()`（`app/agent/graph.py`）。
+2. `StreamingResponse` 先发 `session` 事件；随后打开独立数据库会话，经 `app/agent/runtime.py` 选择的运行时执行 `run_turn()`（默认 `NativeRuntime`，`app/agent/graph.py`）。
 3. 每个阶段发 SSE 事件；`final` 携带状态、token 与成本；最后固定发 `done`。
 4. 客户端断开时生成器被取消，`finally` 中 detach 的 `_mark_stopped()` 把仍为 `running` 的 run 置为 `stopped / client_disconnected`。
-5. 手动停止通过进程内 `asyncio.Event`（`app/agent/runtime.py`）实现，200ms 轮询窗口；同时写 Redis 键 `xq:stop:{run_id}` 作为未来多实例的冗余。
+5. 手动停止通过进程内 `asyncio.Event`（`app/agent/cancellation.py`）实现，200ms 轮询窗口；同时写 Redis 键 `xq:stop:{run_id}` 作为未来多实例的冗余。
 
 事件协议见 [API.md §3](API.md#3-sse-事件协议)。
 
