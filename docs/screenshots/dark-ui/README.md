@@ -1,8 +1,8 @@
 # Dark UI mode — visual evidence
 
-Captured from the running web app for the dark-mode change.
+Captured from the running web app on 2026-12-05 for the dark-mode change.
 
-- **Before** (`before/`): base revision `fa9a2af`, light theme. The base revision has no dark mode.
+- **Before** (`before/`): base revision `fa9a2af`, light theme. The base revision has no dark mode, so there is no before-dark series.
 - **After light** (`after-light/`): the change applied, light theme; compare with `before/` to check for light-mode regressions.
 - **After dark** (`after-dark/`): the change applied, dark theme (the new capability).
 
