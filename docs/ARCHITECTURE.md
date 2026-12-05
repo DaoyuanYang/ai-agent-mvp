@@ -141,3 +141,24 @@ chat(report) ─▶ 草稿 ─▶ agent.approvals(pending, 24h) ─┬─ approv
 - **SSE 与代理**：任何中间代理（公司网关、负载均衡）都必须关闭响应缓冲，否则 token 会成块到达。
 - **LLM 可用性**：LLM 不可用时 run 标记 failed，已取到的工具结果保留在 `run_steps`，但用户看不到完整答案。
 - **评估集**：当前为模板化问法，指标偏乐观（见 [EVAL.md](EVAL.md)）。
+
+## 12. 客户名称脱敏边界
+
+```
+biz.customers（真实名称）
+        │
+        ▼
+NameMasker（进程内，按当前用户 scope 排序）
+        │
+        ├─ API 序列化：dashboard / my-customers / me/customers / sessions / approvals / knowledge
+        ├─ SSE：step / citation / chart / token / final / approval_required
+        ├─ Agent：prompt 输入、工具结果、引用、历史、模型输出、报告草稿
+        └─ structlog 处理器：结构化日志字段与异常文本
+```
+
+- 真实名称只用于服务端 SQL、路由、权限校验与审计；对外一律是别名。
+- 请求参数可以是别名，路由层先用 `NameMasker.unmask_text` 还原为真实名称再查询，因此前端 URL、对比参数与知识库筛选不需要感知映射。
+- 别名按“当前用户可见客户在前、其余客户在后”排序生成；同一响应/会话内稳定，跨请求也保持稳定，直到可见集合变化。
+- 数值、日期、产品结构、图表 option 只做字符串替换，不做数值改写。
+
+详见 [SECURITY.md §10](SECURITY.md#10-客户名称脱敏)。

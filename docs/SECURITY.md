@@ -118,7 +118,17 @@ OR fde_name / csm_name / rm_name = users.name
 - CORS 由 `CORS_ORIGINS` 控制（逗号分隔），`allow_credentials=true`。
 - nginx 对 `/api/chat` 关闭缓冲，其余 `/api/` 正常代理。
 
-## 10. 已知缺口（v1）
+## 10. 客户名称脱敏
+
+- 所有对外响应在序列化边界统一脱敏：`/api/dashboard/*`、`/api/my-customers`、`/api/me/customers`、`/api/chat`（含 SSE）、`/api/sessions/*`、`/api/approvals/*`、`/api/knowledge/*`。真实名称不会出现在 JSON、SSE、CSV 导出来源或报告草稿中。
+- 别名是稳定的：同一用户可见客户按名称排序后依次映射为 `客户A`、`客户B`……；不可见客户仍会被分配后续别名，避免团队/公开知识库片段泄露名称。同一响应/会话内同一客户始终使用同一别名。
+- 请求参数（看板路径、`compare?names=`、知识库 `customer`/`q`）接受别名，服务端在内部映射回真实名称后再查询；映射表只存在于进程内存，不写入响应、prompt、日志或前端 payload。
+- Agent 的 prompt、工具结果、引用、历史、模型输出与报告草稿全部脱敏；SSE 的 `step`/`citation`/`chart`/`token`/`final` 事件使用同一别名。流式输出按“可能成为客户名的后缀”缓冲，避免名称跨 token 分片泄露。
+- 结构化日志通过 structlog 处理器统一替换客户名（包含异常文本、`source_key` 等字段）。进程启动、认证请求与索引任务都会刷新名称表。
+- 数值字段（`total`、`quota`、`burn`、`changePct`、预测值等）不做任何改写；权限模型不变。
+- 管理端「查看真实名称」开关暂不提供（开放问题）。如后续需要，必须走独立权限与审计，不得复用当前脱敏边界。
+
+## 11. 已知缺口（v1）
 
 | 缺口 | 影响 | 建议 |
 |---|---|---|
@@ -129,5 +139,5 @@ OR fde_name / csm_name / rm_name = users.name
 | 姓名匹配权限 | 重名可能越权 | 尽快用 open_id 覆盖全部角色 |
 | ingest 不审计 | 写入来源不可追溯 | 启用 `ingest_batches` 并记录来源 IP |
 | 知识库删除无审计 | 管理员操作不可追溯 | 删除前写 `audit_logs` |
-| 报告外发为明文 | 飞书群成员可见全文 | 确认 webhook 目标群范围；敏感报告先脱敏 |
+| 报告外发为明文 | 飞书群成员可见全文（客户名已脱敏） | 确认 webhook 目标群范围；敏感数字仍需人工判断 |
 | 无用户管理页 | 角色靠脚本改 | `scripts/set_user_role.py`，后续做 admin 页 |

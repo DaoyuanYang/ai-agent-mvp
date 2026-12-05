@@ -63,6 +63,8 @@ uv run python -m scripts.import_dashboard \
 
 所有接口按登录用户做行级过滤；`member` 只能看到 `customer_assignments` 中与自己相关的客户。
 
+> 客户名称在所有 API 响应、SSE、导出与报告草稿中统一脱敏为 `客户A`、`客户B` 等稳定别名；数值、日期与图表口径不变。路径/查询参数可传别名，服务端会还原为真实名称再查询。详见 [SECURITY.md §10](docs/SECURITY.md#10-客户名称脱敏)。
+
 ## 数据推送（ingest，C360 契约）
 
 ```bash

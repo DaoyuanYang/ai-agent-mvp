@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.masking import NameMasker
 from app.db.models.agent import Approval, Notification, Run, User
 from app.services.audit import write_audit
 from app.services.notify import send_feishu_text
@@ -34,13 +35,21 @@ async def create_report_approval(
     citations: list[dict],
     route: dict,
     anchor,
+    masker: NameMasker | None = None,
 ) -> dict:
     idempotency_key = f"report:{run.id}"
     existing = (
         await db.execute(select(Approval).where(Approval.idempotency_key == idempotency_key))
     ).scalar_one_or_none()
     if existing is not None:
-        return _payload(existing)
+        payload = _payload(existing)
+        return masker.mask_value(payload) if masker else payload
+
+    if masker is not None:
+        question = masker.mask_text(question) or ""
+        draft = masker.mask_text(draft) or ""
+        citations = masker.mask_value(citations)
+        route = masker.mask_value(route)
 
     title = f"客户运营报告草稿 · {question[:40]}"
     approval = Approval(
@@ -129,6 +138,7 @@ async def decide(
     user: User,
     decision: str,
     comment: str | None,
+    masker: NameMasker | None = None,
 ) -> dict:
     if decision not in {"approved", "rejected"}:
         raise ValueError("decision must be approved or rejected")
@@ -150,6 +160,9 @@ async def decide(
     if decision == "approved":
         draft = (approval.payload or {}).get("draft", "")
         title = (approval.payload or {}).get("title", "客户运营报告")
+        if masker is not None:
+            draft = masker.mask_text(draft) or ""
+            title = masker.mask_text(title) or "客户运营报告"
         sent, send_status = await send_feishu_text(f"【{title}】\n\n{draft}")
         db.add(
             Notification(
@@ -179,5 +192,7 @@ async def decide(
     )
     await db.commit()
     result = _payload(approval)
+    if masker is not None:
+        result = masker.mask_value(result)
     result["sendStatus"] = send_status
     return result
