@@ -17,6 +17,7 @@ from app.core.masking import NameMasker, set_global_masker
 from app.db.models.agent import Document, User
 from app.db.models.biz import (
     Customer,
+    CustomerAiQuota,
     CustomerAiQuotaSummary,
     CustomerAssignment,
     CustomerContact,
@@ -53,6 +54,7 @@ async def load_groups(db: AsyncSession) -> dict[str, tuple[str, ...]]:
         groups[name] = variants
 
     extra = union(
+        select(CustomerAiQuota.customer_name.label("name")),
         select(CustomerAiQuotaSummary.customer_name.label("name")),
         select(CustomerAssignment.customer_name.label("name")),
         select(CustomerContact.customer_name.label("name")),
