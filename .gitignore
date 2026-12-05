@@ -16,3 +16,11 @@ legacy/mvp/workspace/output/*
 !legacy/mvp/workspace/output/.gitkeep
 data/
 *.log
+
+# Local agent / test scratch files (not part of the project)
+a.txt
+b.txt
+c.txt
+test.sh
+.pae/
+dsh-standard-progress/
