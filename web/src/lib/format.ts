@@ -59,12 +59,12 @@ export const SEVERITY_STYLE: Record<
 > = {
   destructive: {
     label: "额度危险",
-    chip: "bg-rose-50 text-rose-700",
+    chip: "chip-danger",
     bar: "bg-rose-500",
   },
-  warning: { label: "消耗偏快", chip: "bg-amber-50 text-amber-700", bar: "bg-amber-500" },
-  info: { label: "正常偏快", chip: "bg-sky-50 text-sky-700", bar: "bg-sky-500" },
-  success: { label: "健康", chip: "bg-emerald-50 text-emerald-700", bar: "bg-emerald-500" },
+  warning: { label: "消耗偏快", chip: "chip-warning", bar: "bg-amber-500" },
+  info: { label: "正常偏快", chip: "chip-info", bar: "bg-sky-500" },
+  success: { label: "健康", chip: "chip-success", bar: "bg-emerald-500" },
 };
 
 export const ROLE_LABEL: Record<string, string> = {

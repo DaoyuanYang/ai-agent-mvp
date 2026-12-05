@@ -1,6 +1,7 @@
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
 import { ROLE_LABEL } from "../lib/format";
+import ThemeToggle from "./ThemeToggle";
 
 const NAV: { to: string; label: string; icon: string; roles?: string[] }[] = [
   { to: "/chat", label: "AI 助手", icon: "chat" },
@@ -98,14 +99,14 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-full">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-slate-200 bg-white md:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-line bg-surface md:flex">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-sm font-semibold text-white">
             鑫
           </div>
           <div className="leading-tight">
-            <div className="text-sm font-semibold text-slate-900">鑫企点</div>
-            <div className="text-[11px] text-slate-400">AI 运营平台</div>
+            <div className="text-sm font-semibold text-fg">鑫企点</div>
+            <div className="text-[11px] text-fg-faint">AI 运营平台</div>
           </div>
         </div>
         <nav className="flex-1 space-y-1 px-3 py-2">
@@ -117,8 +118,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               className={({ isActive }) =>
                 `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors ${
                   isActive
-                    ? "bg-indigo-50 font-medium text-indigo-700"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                    ? "bg-accent-soft font-medium text-accent-fg"
+                    : "text-fg-muted hover:bg-surface-muted hover:text-fg"
                 }`
               }
             >
@@ -127,16 +128,16 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-slate-100 p-3">
+        <div className="border-t border-line-subtle p-3">
           <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-medium text-slate-600">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-sunken text-xs font-medium text-fg-muted">
               {me?.user.name.slice(0, 1)}
             </div>
             <div className="min-w-0 flex-1 leading-tight">
-              <div className="truncate text-sm font-medium text-slate-800">
+              <div className="truncate text-sm font-medium text-fg">
                 {me?.user.name}
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-[11px] text-fg-faint">
                 {ROLE_LABEL[me?.user.role ?? ""] ?? me?.user.role}
                 {me ? ` · ${me.scope.all ? "全量" : `${me.scope.customer_count} 家`}` : ""}
               </div>
@@ -144,7 +145,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             <button
               onClick={handleLogout}
               title="退出登录"
-              className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              className="rounded-md p-1.5 text-fg-faint transition hover:bg-surface-sunken hover:text-fg-muted"
             >
               <Icon name="logout" className="h-4 w-4" />
             </button>
@@ -153,7 +154,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="md:pl-60">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white/85 px-4 backdrop-blur md:justify-end md:px-6">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-line bg-surface/85 px-4 backdrop-blur md:justify-end md:px-6">
           <div className="flex items-center gap-3 md:hidden">
             <div className="flex h-7 w-7 items-center justify-center rounded-md bg-indigo-600 text-xs font-semibold text-white">
               鑫
@@ -167,8 +168,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                   className={({ isActive }) =>
                     `rounded-md px-2 py-1 text-xs ${
                       isActive
-                        ? "bg-indigo-50 font-medium text-indigo-700"
-                        : "text-slate-500"
+                        ? "bg-accent-soft font-medium text-accent-fg"
+                        : "text-fg-subtle"
                     }`
                   }
                 >
@@ -177,18 +178,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
               ))}
             </nav>
           </div>
-          <div className="hidden items-center gap-3 text-xs text-slate-400 md:flex">
-            <span className="chip bg-slate-100 text-slate-500">
+          <div className="hidden items-center gap-3 text-xs text-fg-faint md:flex">
+            <ThemeToggle />
+            <span className="chip chip-neutral">
               {me?.scope.all ? `全量客户 · ${me.scope.customer_count}` : `名下客户 · ${me?.scope.customer_count ?? 0}`}
             </span>
             <span>{me?.user.name}</span>
           </div>
-          <button
-            onClick={handleLogout}
-            className="text-xs text-slate-400 hover:text-slate-700 md:hidden"
-          >
-            退出
-          </button>
+          <div className="flex items-center gap-2 md:hidden">
+            <ThemeToggle />
+            <button
+              onClick={handleLogout}
+              className="text-xs text-fg-faint hover:text-fg-muted"
+            >
+              退出
+            </button>
+          </div>
         </header>
         <main className="mx-auto w-full max-w-[1440px] px-4 py-5 md:px-6 md:py-6">
           {children}

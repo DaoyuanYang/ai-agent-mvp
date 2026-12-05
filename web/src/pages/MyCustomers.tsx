@@ -86,7 +86,7 @@ export default function MyCustomersPage() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-500">
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg-subtle">
               <input
                 type="checkbox"
                 className="accent-indigo-600"
@@ -99,7 +99,7 @@ export default function MyCustomersPage() {
         }
       />
 
-      {error && <div className="card p-4 text-sm text-rose-600">{error}</div>}
+      {error && <div className="card p-4 text-sm text-rose-600 dark:text-rose-400">{error}</div>}
 
       {rows === null ? (
         <Spinner />
@@ -120,7 +120,7 @@ export default function MyCustomersPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-line-subtle text-left text-[11px] uppercase tracking-wide text-fg-faint">
                   <th className="px-4 py-2.5 font-medium">客户</th>
                   <th className="px-4 py-2.5 font-medium">我的角色</th>
                   <th className="px-4 py-2.5 font-medium">额度状态</th>
@@ -139,14 +139,14 @@ export default function MyCustomersPage() {
                   return (
                     <tr
                       key={`${row.customerId}-${row.customerName}`}
-                      className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60"
+                      className="border-b border-line-subtle last:border-0 hover:bg-surface-muted/60"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-medium text-slate-800">
+                        <div className="font-medium text-fg">
                           {row.customerName}
                         </div>
                         {row.industries?.l1 && (
-                          <div className="mt-0.5 text-[11px] text-slate-400">
+                          <div className="mt-0.5 text-[11px] text-fg-faint">
                             {row.industries.l1}
                             {row.industries.l2 ? ` / ${row.industries.l2}` : ""}
                           </div>
@@ -155,12 +155,12 @@ export default function MyCustomersPage() {
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap gap-1">
                           {row.myRoles.length === 0 ? (
-                            <span className="text-xs text-slate-300">—</span>
+                            <span className="text-xs text-fg-ghost">—</span>
                           ) : (
                             row.myRoles.map((role) => (
                               <span
                                 key={role}
-                                className="chip bg-indigo-50 text-indigo-700"
+                                className="chip bg-accent-soft text-accent-fg"
                               >
                                 {role}
                               </span>
@@ -172,26 +172,26 @@ export default function MyCustomersPage() {
                         {style ? (
                           <span className={`chip ${style.chip}`}>{style.label}</span>
                         ) : (
-                          <span className="text-xs text-slate-300">无额度快照</span>
+                          <span className="text-xs text-fg-ghost">无额度快照</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-slate-600">
+                      <td className="px-4 py-3 tabular-nums text-fg-muted">
                         {quota?.forecastProgress !== null && quota?.forecastProgress !== undefined
                           ? fmtPercent(quota.forecastProgress)
                           : "—"}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-slate-600">
+                      <td className="px-4 py-3 tabular-nums text-fg-muted">
                         {quota?.burnRate !== null && quota?.burnRate !== undefined
                           ? fmtRatio(quota.burnRate)
                           : "—"}
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-400">
+                      <td className="px-4 py-3 text-xs text-fg-faint">
                         {fmtDate(row.syncedAt)}
                       </td>
                       <td className="px-4 py-3 text-right">
                         <Link
                           to={`/?customer=${encodeURIComponent(row.customerName)}`}
-                          className="text-xs font-medium text-indigo-600 hover:text-indigo-500"
+                          className="text-xs font-medium text-accent hover:text-accent-fg"
                         >
                           查看 →
                         </Link>
@@ -203,7 +203,7 @@ export default function MyCustomersPage() {
             </table>
           </div>
           {filtered.length === 0 && (
-            <div className="py-12 text-center text-xs text-slate-400">
+            <div className="py-12 text-center text-xs text-fg-faint">
               没有匹配的客户
             </div>
           )}

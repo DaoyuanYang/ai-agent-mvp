@@ -33,6 +33,8 @@ npm run build   # 类型检查 + 产物到 web/dist
 
 页面：运营看板（客户切换 / 时间范围 / 堆叠面积图 / KPI / 产品结构 / 额度预警 / CSV 导出）、我的客户、客户对比（最多 5 家）、AI 助手、审批、知识库、运营指标（admin/manager）。本地登录用登录页的「开发登录」，生产走飞书 OAuth。
 
+主题：支持浅色 / 深色模式，默认跟随系统；顶栏（登录页右上角）的太阳 / 月亮按钮可手动切换，偏好保存在浏览器 `localStorage`（键 `xq-theme`）。图表颜色随主题自动调整。
+
 ## 登录与权限
 
 - 生产：飞书 OAuth（`GET /api/auth/feishu/login`，需配置 `FEISHU_APP_ID/SECRET`）
