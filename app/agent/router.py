@@ -279,9 +279,10 @@ def wants_sql(question: str) -> bool:
 
 
 def classify(question: str, *, allow_sql: bool = True) -> str:
-    if _has(question, REPORT_WORDS):
+    raw_sql = looks_like_raw_sql(question)
+    if _has(question, REPORT_WORDS) and not raw_sql:
         return "report"
-    if allow_sql and wants_sql(question):
+    if allow_sql and (raw_sql or wants_sql(question)):
         return "sql"
     if _has(question, PORTFOLIO_WORDS):
         return "portfolio"

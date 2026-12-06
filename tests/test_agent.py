@@ -118,6 +118,14 @@ def test_router_sql_intent():
     assert (
         route("用数据库数据写一份谷雨的续约风险报告", REFS, ANCHOR).intent == "report"
     )
+    assert (
+        route(
+            "select count(*) from biz.customers where customer_name = '报告示例'",
+            REFS,
+            ANCHOR,
+        ).intent
+        == "sql"
+    )
 
     # Members are routed as before, without the SQL escape hatch.
     r = route("用 SQL 查一下客户总数", REFS, ANCHOR, allow_sql=False)
