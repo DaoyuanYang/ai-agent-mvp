@@ -16,9 +16,9 @@ const DOC_TYPE_LABEL: Record<string, string> = {
 };
 
 const VISIBILITY_STYLE: Record<string, string> = {
-  customer: "bg-indigo-50 text-indigo-700",
-  team: "bg-sky-50 text-sky-700",
-  public: "bg-emerald-50 text-emerald-700",
+  customer: "chip-accent",
+  team: "chip-info",
+  public: "chip-success",
 };
 
 const VISIBILITY_LABEL: Record<string, string> = {
@@ -95,16 +95,16 @@ export default function KnowledgePage() {
             {searching ? "检索中…" : "检索"}
           </button>
         </form>
-        <div className="mt-2 text-[11px] text-slate-400">
+        <div className="mt-2 text-[11px] text-fg-faint">
           向量 + 关键词 + 子串三路召回，RRF 融合；结果按当前账号的客户权限过滤。
         </div>
       </div>
 
-      {searchError && <div className="card p-4 text-sm text-rose-600">{searchError}</div>}
+      {searchError && <div className="card p-4 text-sm text-rose-600 dark:text-rose-400">{searchError}</div>}
 
       {hits !== null && (
         <div className="space-y-3">
-          <div className="text-xs text-slate-400">
+          <div className="text-xs text-fg-faint">
             「{submitted}」命中 {hits.length} 条
           </div>
           {hits.length === 0 && (
@@ -118,27 +118,27 @@ export default function KnowledgePage() {
           {hits.map((hit, index) => (
             <div key={hit.chunkId} className="card p-4">
               <div className="flex flex-wrap items-baseline gap-2">
-                <span className="text-xs font-medium text-slate-300">#{index + 1}</span>
-                <span className="text-sm font-semibold text-slate-800">{hit.title}</span>
+                <span className="text-xs font-medium text-fg-ghost">#{index + 1}</span>
+                <span className="text-sm font-semibold text-fg">{hit.title}</span>
                 {hit.customer && (
-                  <span className="chip bg-slate-100 text-slate-600">{hit.customer}</span>
+                  <span className="chip bg-surface-sunken text-fg-muted">{hit.customer}</span>
                 )}
-                <span className="chip bg-indigo-50 text-indigo-600">
+                <span className="chip bg-accent-soft text-accent">
                   {DOC_TYPE_LABEL[hit.docType] ?? hit.docType}
                 </span>
-                <span className="ml-auto text-[11px] tabular-nums text-slate-300">
+                <span className="ml-auto text-[11px] tabular-nums text-fg-ghost">
                   score {hit.score.toFixed(4)}
                 </span>
               </div>
               {hit.section && (
-                <div className="mt-1 text-[11px] text-slate-400">§ {hit.section}</div>
+                <div className="mt-1 text-[11px] text-fg-faint">§ {hit.section}</div>
               )}
-              <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-slate-600 line-clamp-4">
+              <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-fg-muted line-clamp-4">
                 {hit.snippet}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-fg-faint">
                 {hit.routes.map((route) => (
-                  <span key={route} className="chip bg-slate-50 text-slate-400">
+                  <span key={route} className="chip bg-surface-muted text-fg-faint">
                     {route}
                   </span>
                 ))}
@@ -150,8 +150,8 @@ export default function KnowledgePage() {
       )}
 
       <div className="card overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-800">文档</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-4 py-3">
+          <h2 className="text-sm font-semibold text-fg">文档</h2>
           <div className="flex gap-2">
             <select
               className="input py-1.5 text-xs"
@@ -179,7 +179,7 @@ export default function KnowledgePage() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
+                <tr className="border-b border-line-subtle text-left text-[11px] uppercase tracking-wide text-fg-faint">
                   <th className="px-4 py-2.5 font-medium">文档</th>
                   <th className="px-4 py-2.5 font-medium">类型</th>
                   <th className="px-4 py-2.5 font-medium">客户</th>
@@ -192,31 +192,31 @@ export default function KnowledgePage() {
                 {documents.map((document) => (
                   <tr
                     key={document.id}
-                    className="border-b border-slate-50 last:border-0 hover:bg-slate-50/60"
+                    className="border-b border-line-subtle last:border-0 hover:bg-surface-muted"
                   >
                     <td className="max-w-[360px] px-4 py-2.5">
-                      <div className="truncate font-medium text-slate-700">{document.title}</div>
-                      <div className="truncate text-[11px] text-slate-400">
+                      <div className="truncate font-medium text-fg-muted">{document.title}</div>
+                      <div className="truncate text-[11px] text-fg-faint">
                         {document.sourceKey}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500">
+                    <td className="px-4 py-2.5 text-xs text-fg-subtle">
                       {DOC_TYPE_LABEL[document.docType] ?? document.docType}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-500">
+                    <td className="px-4 py-2.5 text-xs text-fg-subtle">
                       {document.customer ?? "—"}
                     </td>
                     <td className="px-4 py-2.5">
                       <span
-                        className={`chip ${VISIBILITY_STYLE[document.visibility] ?? "bg-slate-100 text-slate-500"}`}
+                        className={`chip ${VISIBILITY_STYLE[document.visibility] ?? "bg-surface-sunken text-fg-subtle"}`}
                       >
                         {VISIBILITY_LABEL[document.visibility] ?? document.visibility}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5 tabular-nums text-xs text-slate-500">
+                    <td className="px-4 py-2.5 tabular-nums text-xs text-fg-subtle">
                       {document.chunkCount}
                     </td>
-                    <td className="px-4 py-2.5 text-xs text-slate-400">
+                    <td className="px-4 py-2.5 text-xs text-fg-faint">
                       {fmtDate(document.indexedAt)}
                     </td>
                   </tr>

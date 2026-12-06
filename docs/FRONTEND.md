@@ -1,6 +1,6 @@
 # 前端
 
-`web/`：React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4 + ECharts 5 + React Router 7。无 UI 组件库，样式由 Tailwind 工具类与 `index.css` 里的少量语义类（`card`、`btn`、`btn-primary`、`chip`）构成，主色 indigo、中性色 slate。
+`web/`：React 19 + TypeScript 5.7 + Vite 6 + Tailwind CSS v4 + ECharts 5 + React Router 7。无 UI 组件库，样式由 Tailwind 工具类与 `index.css` 里的语义类（`card`、`btn`、`btn-primary`、`chip`、`alert-*`）构成；中性色与主色通过语义 token（`surface` / `fg` / `line` / `accent`）解析，自动跟随浅色或深色主题。
 
 ## 1. 路由
 
@@ -81,7 +81,16 @@ npm run build      # tsc --noEmit && vite build → web/dist
 
 生产由 `Dockerfile.web` 构建后交给 nginx：SPA 回退 `index.html`，静态资源 7 天 immutable 缓存，`/api` 反代到 api 容器。
 
-## 7. 已知局限
+## 7. 主题与深色模式
+
+- 偏好：`theme.tsx` 的 `ThemeProvider` 维护 `light | dark | system`，默认跟随系统；写入 `localStorage["xq-theme"]`。
+- 应用：切换时在 `<html>` 上加/移除 `.dark` 并同步 `color-scheme`；`index.html` 的内联脚本在首屏前应用已保存的主题，避免闪烁。
+- 入口：`components/ThemeToggle.tsx`（太阳/月亮）位于顶栏右侧和登录页右上角。
+- 样式：`index.css` 用 `@custom-variant dark` 定义 class 策略，`@theme inline` 暴露语义 token；`:root` 为浅色值，`.dark` 为深色值。页面只使用 `bg-surface` / `text-fg` / `border-line` 等语义类，不写死 slate/white。
+- 图表：ECharts 无法读取 CSS 变量，`lib/chartTheme.ts` 在渲染前为坐标轴、图例、tooltip、标题注入当前主题颜色；`EChart` 订阅主题变化并重新 `setOption`。
+- 状态色（rose / amber / sky / emerald）保留 Tailwind 色阶，通过 `dark:` 变体或 `chip-*` / `alert-*` 语义类切换明暗两套底色。
+
+## 8. 已知局限
 
 - 不支持 Markdown 代码块/表格以外的复杂排版；超长表格横向滚动。
 - 会话侧栏在 `md` 以下隐藏（移动端只能连续对话，不能切换历史会话）。

@@ -1,11 +1,86 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Inter", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui,
     -apple-system, sans-serif;
   --color-ink-50: #f7f8fa;
   --color-ink-100: #eef0f4;
   --color-ink-900: #12141a;
+}
+
+/*
+ * Semantic theme tokens. Light values live on :root, dark values on .dark.
+ * Utilities such as `bg-surface`, `text-fg` or `border-line` resolve through
+ * these variables, so pages never need to know which palette is active.
+ */
+@theme inline {
+  --color-canvas: var(--xq-canvas);
+  --color-surface: var(--xq-surface);
+  --color-surface-muted: var(--xq-surface-muted);
+  --color-surface-sunken: var(--xq-surface-sunken);
+  --color-line: var(--xq-line);
+  --color-line-subtle: var(--xq-line-subtle);
+  --color-fg: var(--xq-fg);
+  --color-fg-muted: var(--xq-fg-muted);
+  --color-fg-subtle: var(--xq-fg-subtle);
+  --color-fg-faint: var(--xq-fg-faint);
+  --color-fg-ghost: var(--xq-fg-ghost);
+  --color-accent: var(--xq-accent);
+  --color-accent-fg: var(--xq-accent-fg);
+  --color-accent-soft: var(--xq-accent-soft);
+  --color-accent-soft-strong: var(--xq-accent-soft-strong);
+  --color-accent-ring: var(--xq-accent-ring);
+  --color-accent-line: var(--xq-accent-line);
+  --color-accent-line-strong: var(--xq-accent-line-strong);
+  --color-scrollbar: var(--xq-scrollbar);
+}
+
+:root {
+  color-scheme: light;
+  --xq-canvas: #f8fafc;
+  --xq-surface: #ffffff;
+  --xq-surface-muted: #f8fafc;
+  --xq-surface-sunken: #f1f5f9;
+  --xq-line: #e2e8f0;
+  --xq-line-subtle: #f1f5f9;
+  --xq-fg: #0f172a;
+  --xq-fg-muted: #475569;
+  --xq-fg-subtle: #64748b;
+  --xq-fg-faint: #94a3b8;
+  --xq-fg-ghost: #cbd5e1;
+  --xq-accent: #4f46e5;
+  --xq-accent-fg: #4338ca;
+  --xq-accent-soft: #eef2ff;
+  --xq-accent-soft-strong: #e0e7ff;
+  --xq-accent-ring: #e0e7ff;
+  --xq-accent-line: #c7d2fe;
+  --xq-accent-line-strong: #a5b4fc;
+  --xq-scrollbar: #cbd5e1;
+}
+
+.dark {
+  color-scheme: dark;
+  --xq-canvas: #0b0f17;
+  --xq-surface: #121722;
+  --xq-surface-muted: #171d29;
+  --xq-surface-sunken: #1c2331;
+  --xq-line: #29313f;
+  --xq-line-subtle: #202736;
+  --xq-fg: #eef2f7;
+  --xq-fg-muted: #c3cbd6;
+  --xq-fg-subtle: #9aa5b4;
+  --xq-fg-faint: #7b8797;
+  --xq-fg-ghost: #5b6678;
+  --xq-accent: #818cf8;
+  --xq-accent-fg: #a5b4fc;
+  --xq-accent-soft: #1c2340;
+  --xq-accent-soft-strong: #232c52;
+  --xq-accent-ring: #2b3563;
+  --xq-accent-line: #3a437a;
+  --xq-accent-line-strong: #4c5a9e;
+  --xq-scrollbar: #3a4352;
 }
 
 html,
@@ -15,23 +90,30 @@ body,
 }
 
 body {
-  @apply bg-slate-50 text-slate-900 antialiased;
+  @apply bg-canvas text-fg antialiased;
   font-feature-settings: "tnum";
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 ::selection {
   background: #c7d2fe;
+  color: #1e1b4b;
+}
+
+.dark ::selection {
+  background: #3730a3;
+  color: #eef2ff;
 }
 
 /* Slim scrollbars for dense tables and charts */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--xq-scrollbar) transparent;
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)];
+    @apply rounded-xl border border-line bg-surface shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:shadow-[0_1px_2px_rgba(0,0,0,0.45)];
   }
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50;
@@ -40,12 +122,45 @@ body {
     @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 bg-indigo-600 text-white hover:bg-indigo-500;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 border border-slate-200 bg-white text-slate-700 hover:bg-slate-50;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 border border-line bg-surface text-fg-muted hover:bg-surface-muted hover:text-fg;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 border border-rose-200 bg-surface text-rose-600 hover:bg-rose-50 dark:border-rose-500/30 dark:text-rose-300 dark:hover:bg-rose-500/10;
   }
   .input {
-    @apply rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100;
+    @apply rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent focus:ring-2 focus:ring-accent-ring;
   }
   .chip {
     @apply inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium;
+  }
+  .chip-neutral {
+    @apply bg-surface-sunken text-fg-subtle;
+  }
+  .chip-accent {
+    @apply bg-accent-soft text-accent-fg;
+  }
+  .chip-danger {
+    @apply bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300;
+  }
+  .chip-warning {
+    @apply bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300;
+  }
+  .chip-info {
+    @apply bg-sky-50 text-sky-700 dark:bg-sky-500/10 dark:text-sky-300;
+  }
+  .chip-success {
+    @apply bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300;
+  }
+  .alert-danger {
+    @apply rounded-lg border border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300;
+  }
+  .alert-warning {
+    @apply rounded-lg border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200;
+  }
+  .alert-success {
+    @apply rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300;
+  }
+  .alert-accent {
+    @apply rounded-lg border border-accent-line bg-accent-soft text-accent-fg;
   }
 }

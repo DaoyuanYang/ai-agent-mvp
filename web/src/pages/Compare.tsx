@@ -89,27 +89,22 @@ export default function ComparePage() {
       tooltip: {
         trigger: "axis",
         valueFormatter: (value: unknown) => fmtNumber(value as number),
-        backgroundColor: "rgba(255,255,255,0.96)",
-        borderColor: "#e2e8f0",
-        textStyle: { color: "#334155", fontSize: 12 },
-        extraCssText: "box-shadow:0 4px 16px rgba(15,23,42,.08);border-radius:8px;",
+        textStyle: { fontSize: 12 },
       },
       legend: {
         bottom: 0,
         icon: "circle",
         itemWidth: 8,
         itemHeight: 8,
-        textStyle: { fontSize: 11, color: "#64748b" },
+        textStyle: { fontSize: 11 },
       },
       grid: { left: 8, right: 16, top: 16, bottom: 34, containLabel: true },
       xAxis: {
         type: "category",
         boundaryGap: false,
         data: dates,
-        axisLine: { lineStyle: { color: "#e2e8f0" } },
         axisTick: { show: false },
         axisLabel: {
-          color: "#94a3b8",
           fontSize: 11,
           hideOverlap: true,
           interval: Math.max(0, Math.ceil(dates.length / 8) - 1),
@@ -118,9 +113,7 @@ export default function ComparePage() {
       },
       yAxis: {
         type: "value",
-        splitLine: { lineStyle: { color: "#f1f5f9" } },
         axisLabel: {
-          color: "#94a3b8",
           fontSize: 11,
           formatter: (value: number) => fmtCompact(value),
         },
@@ -192,7 +185,7 @@ export default function ComparePage() {
                 <label
                   key={customer.name}
                   className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm ${
-                    disabled ? "cursor-not-allowed opacity-40" : "hover:bg-slate-50"
+                    disabled ? "cursor-not-allowed opacity-40" : "hover:bg-surface-muted"
                   }`}
                 >
                   <input
@@ -202,12 +195,12 @@ export default function ComparePage() {
                     disabled={disabled}
                     onChange={() => toggle(customer.name)}
                   />
-                  <span className="truncate text-slate-700">{customer.name}</span>
+                  <span className="truncate text-fg-muted">{customer.name}</span>
                 </label>
               );
             })}
             {filtered.length === 0 && (
-              <div className="px-2 py-6 text-center text-xs text-slate-400">
+              <div className="px-2 py-6 text-center text-xs text-fg-faint">
                 没有匹配的客户
               </div>
             )}
@@ -220,7 +213,7 @@ export default function ComparePage() {
               {names.map((name, index) => (
                 <span
                   key={name}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-white px-2 py-1 text-xs text-slate-600 ring-1 ring-slate-200"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-surface px-2 py-1 text-xs text-fg-muted ring-1 ring-line"
                 >
                   <span
                     className="h-2 w-2 rounded-full"
@@ -228,7 +221,7 @@ export default function ComparePage() {
                   />
                   {name}
                   <button
-                    className="text-slate-300 hover:text-slate-600"
+                    className="text-fg-ghost hover:text-fg-muted"
                     onClick={() => toggle(name)}
                   >
                     ×
@@ -246,7 +239,7 @@ export default function ComparePage() {
               />
             </div>
           ) : error ? (
-            <div className="card p-4 text-sm text-rose-600">{error}</div>
+            <div className="card p-4 text-sm text-rose-600 dark:text-rose-400">{error}</div>
           ) : loading && !data ? (
             <div className="card">
               <Spinner />
@@ -255,8 +248,8 @@ export default function ComparePage() {
             <>
               <div className="card p-4">
                 <div className="mb-1 flex items-baseline justify-between">
-                  <h2 className="text-sm font-semibold text-slate-800">日用量走势</h2>
-                  <span className="text-[11px] text-slate-400">
+                  <h2 className="text-sm font-semibold text-fg">日用量走势</h2>
+                  <span className="text-[11px] text-fg-faint">
                     数据截止 {fmtDate(data?.dataMaxDate)}
                   </span>
                 </div>
@@ -270,7 +263,7 @@ export default function ComparePage() {
               <div className="card overflow-hidden">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
+                    <tr className="border-b border-line-subtle text-left text-[11px] uppercase tracking-wide text-fg-faint">
                       <th className="px-4 py-2.5 font-medium">客户</th>
                       <th className="px-4 py-2.5 font-medium">总消耗</th>
                       <th className="px-4 py-2.5 font-medium">日均消耗</th>
@@ -281,7 +274,7 @@ export default function ComparePage() {
                     {data?.customers.map((customer, index) => (
                       <tr
                         key={customer.name}
-                        className="border-b border-slate-50 last:border-0"
+                        className="border-b border-line-subtle last:border-0"
                       >
                         <td className="px-4 py-2.5">
                           <span className="inline-flex items-center gap-2">
@@ -289,16 +282,16 @@ export default function ComparePage() {
                               className="h-2 w-2 rounded-full"
                               style={{ backgroundColor: PALETTE[index % PALETTE.length] }}
                             />
-                            <span className="text-slate-700">{customer.name}</span>
+                            <span className="text-fg-muted">{customer.name}</span>
                           </span>
                         </td>
-                        <td className="px-4 py-2.5 tabular-nums text-slate-700">
+                        <td className="px-4 py-2.5 tabular-nums text-fg-muted">
                           {fmtNumber(customer.kpi.totalAll)}
                         </td>
-                        <td className="px-4 py-2.5 tabular-nums text-slate-700">
+                        <td className="px-4 py-2.5 tabular-nums text-fg-muted">
                           {fmtNumber(customer.kpi.avgDaily)}
                         </td>
-                        <td className="px-4 py-2.5 tabular-nums text-slate-500">
+                        <td className="px-4 py-2.5 tabular-nums text-fg-subtle">
                           {customer.kpi.days} 天
                         </td>
                       </tr>

@@ -117,12 +117,9 @@ export default function DashboardPage() {
       color: data.series.map((s) => s.color),
       tooltip: {
         trigger: "axis",
-        axisPointer: { type: "line", lineStyle: { color: "#cbd5e1" } },
+        axisPointer: { type: "line", lineStyle: { color: "#94a3b8" } },
         valueFormatter: (value: unknown) => fmtNumber(value as number),
-        backgroundColor: "rgba(255,255,255,0.96)",
-        borderColor: "#e2e8f0",
-        textStyle: { color: "#334155", fontSize: 12 },
-        extraCssText: "box-shadow:0 4px 16px rgba(15,23,42,.08);border-radius:8px;",
+        textStyle: { fontSize: 12 },
       },
       legend: {
         type: "scroll",
@@ -131,17 +128,15 @@ export default function DashboardPage() {
         itemWidth: 8,
         itemHeight: 8,
         itemGap: 14,
-        textStyle: { fontSize: 11, color: "#64748b" },
+        textStyle: { fontSize: 11 },
       },
       grid: { left: 8, right: 16, top: 16, bottom: 34, containLabel: true },
       xAxis: {
         type: "category",
         boundaryGap: false,
         data: data.dates,
-        axisLine: { lineStyle: { color: "#e2e8f0" } },
         axisTick: { show: false },
         axisLabel: {
-          color: "#94a3b8",
           fontSize: 11,
           hideOverlap: true,
           interval: Math.max(0, Math.ceil(data.dates.length / 8) - 1),
@@ -150,9 +145,7 @@ export default function DashboardPage() {
       },
       yAxis: {
         type: "value",
-        splitLine: { lineStyle: { color: "#f1f5f9" } },
         axisLabel: {
-          color: "#94a3b8",
           fontSize: 11,
           formatter: (value: number) => fmtCompact(value),
         },
@@ -213,7 +206,7 @@ export default function DashboardPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented value={preset} options={PRESETS} onChange={setPreset} />
         {preset === "custom" && (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-fg-faint">
             <input
               type="date"
               className="input py-1 text-xs"
@@ -232,7 +225,7 @@ export default function DashboardPage() {
       </div>
 
       {error ? (
-        <div className="card p-6 text-sm text-rose-600">加载失败：{error}</div>
+        <div className="card p-6 text-sm text-rose-600 dark:text-rose-400">加载失败：{error}</div>
       ) : loading && !data ? (
         <Spinner />
       ) : !data ? (
@@ -268,8 +261,8 @@ export default function DashboardPage() {
           <div className="grid gap-4 xl:grid-cols-3">
             <div className="card p-4 xl:col-span-2">
               <div className="mb-1 flex items-baseline justify-between">
-                <h2 className="text-sm font-semibold text-slate-800">用量趋势</h2>
-                <span className="text-[11px] text-slate-400">
+                <h2 className="text-sm font-semibold text-fg">用量趋势</h2>
+                <span className="text-[11px] text-fg-faint">
                   {data.dates[0]} ~ {data.dates[data.dates.length - 1]}
                 </span>
               </div>
@@ -307,14 +300,14 @@ function Kpi({
 }) {
   return (
     <div className="card px-4 py-3.5">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
+      <div className="text-[11px] font-medium uppercase tracking-wide text-fg-faint">
         {label}
       </div>
-      <div className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-slate-900">
+      <div className="mt-1 text-xl font-semibold tabular-nums tracking-tight text-fg">
         {value}
-        {unit && <span className="ml-1 text-xs font-normal text-slate-400">{unit}</span>}
+        {unit && <span className="ml-1 text-xs font-normal text-fg-faint">{unit}</span>}
       </div>
-      {hint && <div className="mt-0.5 truncate text-[11px] text-slate-400">{hint}</div>}
+      {hint && <div className="mt-0.5 truncate text-[11px] text-fg-faint">{hint}</div>}
     </div>
   );
 }
@@ -324,26 +317,26 @@ function TopProducts({ data, title }: { data: Dashboard; title: string }) {
   return (
     <div className="card flex flex-col p-4">
       <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-slate-800">产品结构</h2>
-        <span className="max-w-[55%] truncate text-[11px] text-slate-400">{title}</span>
+        <h2 className="text-sm font-semibold text-fg">产品结构</h2>
+        <span className="max-w-[55%] truncate text-[11px] text-fg-faint">{title}</span>
       </div>
       <div className="-mx-1 min-h-0 flex-1 space-y-2.5 overflow-y-auto px-1" style={{ maxHeight: 340 }}>
         {data.topProducts.map((product) => (
           <div key={product.name}>
             <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="truncate text-slate-600">{product.name}</span>
-              <span className="shrink-0 tabular-nums text-slate-400">
+              <span className="truncate text-fg-muted">{product.name}</span>
+              <span className="shrink-0 tabular-nums text-fg-faint">
                 {fmtPercent(product.ratio)}
               </span>
             </div>
             <div className="mt-1 flex items-center gap-2">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-sunken">
                 <div
-                  className="h-full rounded-full bg-indigo-500"
+                  className="h-full rounded-full bg-accent"
                   style={{ width: `${Math.max((product.ratio / max) * 100, product.total > 0 ? 2 : 0)}%` }}
                 />
               </div>
-              <span className="w-14 text-right text-[11px] tabular-nums text-slate-500">
+              <span className="w-14 text-right text-[11px] tabular-nums text-fg-subtle">
                 {fmtCompact(product.total)}
               </span>
             </div>
@@ -357,7 +350,7 @@ function TopProducts({ data, title }: { data: Dashboard; title: string }) {
 function QuotaPanel({ quota, name }: { quota: QuotaSummary | null; name: string }) {
   if (!quota) {
     return (
-      <div className="card px-4 py-3 text-xs text-slate-400">
+      <div className="card px-4 py-3 text-xs text-fg-faint">
         {name} 暂无额度快照数据。
       </div>
     );
@@ -388,10 +381,10 @@ function QuotaPanel({ quota, name }: { quota: QuotaSummary | null; name: string 
     <div className="card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h2 className="text-sm font-semibold text-slate-800">额度预警</h2>
+          <h2 className="text-sm font-semibold text-fg">额度预警</h2>
           {style && <span className={`chip ${style.chip}`}>{style.label}</span>}
         </div>
-        <span className="text-[11px] text-slate-400">
+        <span className="text-[11px] text-fg-faint">
           快照 {fmtDate(quota.scrapeTime)}
           {quota.dataSource ? ` · ${quota.dataSource}` : ""}
         </span>
@@ -413,9 +406,9 @@ function QuotaMetricBlock({
 }) {
   if (!metric) {
     return (
-      <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3.5">
-        <div className="text-xs font-medium text-slate-500">{title}</div>
-        <div className="mt-2 text-xs text-slate-400">无该额度数据</div>
+      <div className="rounded-lg border border-line-subtle bg-surface-muted p-3.5">
+        <div className="text-xs font-medium text-fg-subtle">{title}</div>
+        <div className="mt-2 text-xs text-fg-faint">无该额度数据</div>
       </div>
     );
   }
@@ -436,18 +429,18 @@ function QuotaMetricBlock({
   const style = SEVERITY_STYLE[severity];
 
   return (
-    <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-3.5">
+    <div className="rounded-lg border border-line-subtle bg-surface-muted p-3.5">
       <div className="flex items-baseline justify-between">
-        <div className="text-xs font-medium text-slate-500">{title}</div>
-        <div className="text-[11px] tabular-nums text-slate-400">
+        <div className="text-xs font-medium text-fg-subtle">{title}</div>
+        <div className="text-[11px] tabular-nums text-fg-faint">
           {metric.serviceStartDate ?? "—"} ~ {metric.serviceEndDate ?? "—"}
         </div>
       </div>
       <div className="mt-1.5 flex items-baseline gap-2">
-        <span className="text-lg font-semibold tabular-nums text-slate-900">
+        <span className="text-lg font-semibold tabular-nums text-fg">
           {metric.totalQuota ? fmtNumber(Number(metric.totalQuota)) : "—"}
         </span>
-        <span className="text-[11px] text-slate-400">总额度</span>
+        <span className="text-[11px] text-fg-faint">总额度</span>
         {burn !== null && (
           <span className={`ml-auto chip ${style.chip}`}>消耗速率 {fmtRatio(burn)}</span>
         )}
@@ -456,7 +449,7 @@ function QuotaMetricBlock({
         <Progress
           label="时间进度"
           value={metric.timeProgress}
-          color="bg-slate-300"
+          color="bg-fg-ghost"
         />
         <Progress
           label="预测消耗进度"
@@ -464,12 +457,12 @@ function QuotaMetricBlock({
           color={style.bar}
         />
       </div>
-      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-400">
+      <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-fg-faint">
         <span>
-          按额度可再用 <span className="tabular-nums text-slate-600">{metric.quotaRemainingDays ?? "—"}</span> 天
+          按额度可再用 <span className="tabular-nums text-fg-muted">{metric.quotaRemainingDays ?? "—"}</span> 天
         </span>
         <span>
-          按实际可再用 <span className="tabular-nums text-slate-600">{metric.actualRemainingDays ?? "—"}</span> 天
+          按实际可再用 <span className="tabular-nums text-fg-muted">{metric.actualRemainingDays ?? "—"}</span> 天
         </span>
       </div>
     </div>
@@ -488,10 +481,10 @@ function Progress({
   return (
     <div>
       <div className="flex items-baseline justify-between text-[11px]">
-        <span className="text-slate-400">{label}</span>
-        <span className="tabular-nums text-slate-500">{fmtPercent(value)}</span>
+        <span className="text-fg-faint">{label}</span>
+        <span className="tabular-nums text-fg-subtle">{fmtPercent(value)}</span>
       </div>
-      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white">
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-surface">
         <div
           className={`h-full rounded-full ${color}`}
           style={{ width: `${Math.min(Math.max(value ?? 0, 0), 100)}%` }}
@@ -552,7 +545,7 @@ function CustomerPicker({
         <span className="truncate">{label}</span>
         <svg
           viewBox="0 0 24 24"
-          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`h-3.5 w-3.5 shrink-0 text-fg-faint transition-transform ${open ? "rotate-180" : ""}`}
           fill="none"
           stroke="currentColor"
           strokeWidth="2"
@@ -561,8 +554,8 @@ function CustomerPicker({
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-          <div className="border-b border-slate-100 p-2">
+        <div className="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-xl border border-line bg-surface shadow-xl">
+          <div className="border-b border-line-subtle p-2">
             <input
               autoFocus
               className="input w-full py-1.5 text-xs"
@@ -573,8 +566,8 @@ function CustomerPicker({
           </div>
           <div className="max-h-72 overflow-y-auto py-1">
             <button
-              className={`flex w-full items-center px-3 py-2 text-left text-sm hover:bg-slate-50 ${
-                value === "" ? "font-medium text-indigo-700" : "text-slate-700"
+              className={`flex w-full items-center px-3 py-2 text-left text-sm hover:bg-surface-muted ${
+                value === "" ? "font-medium text-accent-fg" : "text-fg-muted"
               }`}
               onClick={() => {
                 onChange("");
@@ -587,8 +580,8 @@ function CustomerPicker({
             {filtered.map((customer) => (
               <button
                 key={customer.name}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50 ${
-                  value === customer.name ? "font-medium text-indigo-700" : "text-slate-700"
+                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-surface-muted ${
+                  value === customer.name ? "font-medium text-accent-fg" : "text-fg-muted"
                 }`}
                 onClick={() => {
                   onChange(customer.name);
@@ -598,14 +591,14 @@ function CustomerPicker({
               >
                 <span className="truncate">{customer.name}</span>
                 {customer.industries.l1 && (
-                  <span className="shrink-0 text-[10px] text-slate-400">
+                  <span className="shrink-0 text-[10px] text-fg-faint">
                     {customer.industries.l1}
                   </span>
                 )}
               </button>
             ))}
             {filtered.length === 0 && (
-              <div className="px-3 py-6 text-center text-xs text-slate-400">
+              <div className="px-3 py-6 text-center text-xs text-fg-faint">
                 没有匹配的客户
               </div>
             )}

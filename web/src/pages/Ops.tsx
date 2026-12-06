@@ -20,9 +20,9 @@ const METRIC_LABEL: Record<string, string> = {
 function Kpi({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="card px-4 py-3">
-      <div className="text-[11px] text-slate-400">{label}</div>
-      <div className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{value}</div>
-      {hint && <div className="mt-0.5 text-[10.5px] text-slate-400">{hint}</div>}
+      <div className="text-[11px] text-fg-faint">{label}</div>
+      <div className="mt-1 text-xl font-semibold tracking-tight text-fg">{value}</div>
+      {hint && <div className="mt-0.5 text-[10.5px] text-fg-faint">{hint}</div>}
     </div>
   );
 }
@@ -110,7 +110,7 @@ export default function OpsPage() {
 
       {loading && <Spinner label="加载指标…" />}
       {error && (
-        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="alert-danger px-3 py-2 text-xs">
           {error}
         </div>
       )}
@@ -146,30 +146,30 @@ export default function OpsPage() {
       <div className="grid gap-4 xl:grid-cols-2">
         {quality && (
           <div className="card p-4">
-            <h2 className="text-sm font-semibold text-slate-900">质量信号（{quality.windowDays} 天）</h2>
+            <h2 className="text-sm font-semibold text-fg">质量信号（{quality.windowDays} 天）</h2>
             <div className="mt-3 grid grid-cols-3 gap-3 text-center">
-              <div className="rounded-lg bg-slate-50 py-2.5">
-                <div className="text-lg font-semibold text-slate-900">
+              <div className="rounded-lg bg-surface-muted py-2.5">
+                <div className="text-lg font-semibold text-fg">
                   {pct(quality.feedback.likeRate)}
                 </div>
-                <div className="text-[10.5px] text-slate-400">
+                <div className="text-[10.5px] text-fg-faint">
                   点赞率（👍{quality.feedback.up} / 👎{quality.feedback.down}）
                 </div>
               </div>
-              <div className="rounded-lg bg-slate-50 py-2.5">
-                <div className="text-lg font-semibold text-slate-900">
+              <div className="rounded-lg bg-surface-muted py-2.5">
+                <div className="text-lg font-semibold text-fg">
                   {pct(quality.approvals.passRate)}
                 </div>
-                <div className="text-[10.5px] text-slate-400">
+                <div className="text-[10.5px] text-fg-faint">
                   审批通过率（{fmtNumber(Number(quality.approvals.approved ?? 0))} 通过 /{" "}
                   {fmtNumber(Number(quality.approvals.rejected ?? 0))} 拒绝）
                 </div>
               </div>
-              <div className="rounded-lg bg-slate-50 py-2.5">
-                <div className="text-lg font-semibold text-slate-900">
+              <div className="rounded-lg bg-surface-muted py-2.5">
+                <div className="text-lg font-semibold text-fg">
                   {fmtNumber(quality.knowledge.documents)}
                 </div>
-                <div className="text-[10.5px] text-slate-400">
+                <div className="text-[10.5px] text-fg-faint">
                   知识文档 · {fmtNumber(quality.knowledge.chunks)} 块（已向量化{" "}
                   {fmtNumber(quality.knowledge.embedded)}）
                 </div>
@@ -177,7 +177,7 @@ export default function OpsPage() {
             </div>
 
             <div className="mt-4">
-              <div className="text-[11px] font-medium text-slate-500">
+              <div className="text-[11px] font-medium text-fg-subtle">
                 最近评测
                 {quality.eval.finishedAt
                   ? ` · ${quality.eval.finishedAt.slice(0, 16).replace("T", " ")}`
@@ -191,19 +191,19 @@ export default function OpsPage() {
                   )
                     .filter(([, value]) => typeof value === "number")
                     .map(([key, value]) => (
-                      <span key={key} className="chip bg-slate-100 text-slate-600">
+                      <span key={key} className="chip bg-surface-sunken text-fg-muted">
                         {METRIC_LABEL[key] ?? key}：{Number(value).toFixed(4)}
                       </span>
                     ))}
                 </div>
               ) : (
-                <div className="mt-1 text-[11px] text-slate-400">
+                <div className="mt-1 text-[11px] text-fg-faint">
                   运行 `uv run python scripts/eval_rag.py` 生成基线。
                 </div>
               )}
               {quality.eval.categories.length > 0 && (
                 <table className="mt-3 w-full text-left text-[11.5px]">
-                  <thead className="text-[10.5px] uppercase tracking-wide text-slate-400">
+                  <thead className="text-[10.5px] uppercase tracking-wide text-fg-faint">
                     <tr>
                       <th className="py-1 font-medium">类别</th>
                       <th className="py-1 text-right font-medium">题目</th>
@@ -211,15 +211,15 @@ export default function OpsPage() {
                       <th className="py-1 text-right font-medium">MRR</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-50">
+                  <tbody className="divide-y divide-line-subtle">
                     {quality.eval.categories.map((row) => (
                       <tr key={row.category}>
-                        <td className="py-1.5 text-slate-600">{row.category}</td>
-                        <td className="py-1.5 text-right text-slate-500">{row.cases}</td>
-                        <td className="py-1.5 text-right text-slate-500">
+                        <td className="py-1.5 text-fg-muted">{row.category}</td>
+                        <td className="py-1.5 text-right text-fg-subtle">{row.cases}</td>
+                        <td className="py-1.5 text-right text-fg-subtle">
                           {row.recall10 !== null ? row.recall10.toFixed(3) : "—"}
                         </td>
-                        <td className="py-1.5 text-right text-slate-500">
+                        <td className="py-1.5 text-right text-fg-subtle">
                           {row.mrr !== null ? row.mrr.toFixed(3) : "—"}
                         </td>
                       </tr>
@@ -232,11 +232,11 @@ export default function OpsPage() {
         )}
 
         <div className="card p-4">
-          <h2 className="text-sm font-semibold text-slate-900">每日成本</h2>
+          <h2 className="text-sm font-semibold text-fg">每日成本</h2>
           {costOption ? (
             <EChart option={costOption} height={220} />
           ) : (
-            <div className="py-12 text-center text-xs text-slate-400">窗口内暂无运行</div>
+            <div className="py-12 text-center text-xs text-fg-faint">窗口内暂无运行</div>
           )}
         </div>
       </div>
@@ -244,26 +244,26 @@ export default function OpsPage() {
       {costs && (
         <div className="grid gap-4 xl:grid-cols-2">
           <div className="card p-4">
-            <h2 className="mb-2 text-sm font-semibold text-slate-900">按意图</h2>
+            <h2 className="mb-2 text-sm font-semibold text-fg">按意图</h2>
             <table className="w-full text-left text-[12px]">
-              <thead className="text-[10.5px] uppercase tracking-wide text-slate-400">
+              <thead className="text-[10.5px] uppercase tracking-wide text-fg-faint">
                 <tr>
                   <th className="py-1 font-medium">意图</th>
                   <th className="py-1 text-right font-medium">运行</th>
                   <th className="py-1 text-right font-medium">成本</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-line-subtle">
                 {costs.byRoute.map((row) => (
                   <tr key={row.route}>
-                    <td className="py-1.5 text-slate-600">{row.route}</td>
-                    <td className="py-1.5 text-right text-slate-500">{fmtNumber(row.runs)}</td>
-                    <td className="py-1.5 text-right text-slate-500">¥{row.costCny.toFixed(2)}</td>
+                    <td className="py-1.5 text-fg-muted">{row.route}</td>
+                    <td className="py-1.5 text-right text-fg-subtle">{fmtNumber(row.runs)}</td>
+                    <td className="py-1.5 text-right text-fg-subtle">¥{row.costCny.toFixed(2)}</td>
                   </tr>
                 ))}
                 {costs.byRoute.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="py-6 text-center text-slate-400">
+                    <td colSpan={3} className="py-6 text-center text-fg-faint">
                       暂无数据
                     </td>
                   </tr>
@@ -272,26 +272,26 @@ export default function OpsPage() {
             </table>
           </div>
           <div className="card p-4">
-            <h2 className="mb-2 text-sm font-semibold text-slate-900">按用户（Top 20）</h2>
+            <h2 className="mb-2 text-sm font-semibold text-fg">按用户（Top 20）</h2>
             <table className="w-full text-left text-[12px]">
-              <thead className="text-[10.5px] uppercase tracking-wide text-slate-400">
+              <thead className="text-[10.5px] uppercase tracking-wide text-fg-faint">
                 <tr>
                   <th className="py-1 font-medium">用户</th>
                   <th className="py-1 text-right font-medium">运行</th>
                   <th className="py-1 text-right font-medium">成本</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-line-subtle">
                 {costs.byUser.map((row) => (
                   <tr key={row.user}>
-                    <td className="py-1.5 text-slate-600">{row.user}</td>
-                    <td className="py-1.5 text-right text-slate-500">{fmtNumber(row.runs)}</td>
-                    <td className="py-1.5 text-right text-slate-500">¥{row.costCny.toFixed(2)}</td>
+                    <td className="py-1.5 text-fg-muted">{row.user}</td>
+                    <td className="py-1.5 text-right text-fg-subtle">{fmtNumber(row.runs)}</td>
+                    <td className="py-1.5 text-right text-fg-subtle">¥{row.costCny.toFixed(2)}</td>
                   </tr>
                 ))}
                 {costs.byUser.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="py-6 text-center text-slate-400">
+                    <td colSpan={3} className="py-6 text-center text-fg-faint">
                       暂无数据
                     </td>
                   </tr>

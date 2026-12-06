@@ -66,7 +66,7 @@ function inlineRich(text: string, citations: Citation[], keyPrefix: string) {
     if (!part) return null;
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
       return (
-        <strong key={key} className="font-semibold text-slate-900">
+        <strong key={key} className="font-semibold text-fg">
           {part.slice(2, -2)}
         </strong>
       );
@@ -83,7 +83,7 @@ function inlineRich(text: string, citations: Citation[], keyPrefix: string) {
           target="_blank"
           rel="noreferrer"
           title={title}
-          className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-indigo-50 px-1 align-super text-[10px] font-medium text-indigo-600 hover:bg-indigo-100"
+          className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-accent-soft px-1 align-super text-[10px] font-medium text-accent hover:bg-accent-soft-strong"
         >
           {cite[1]}
         </a>
@@ -91,7 +91,7 @@ function inlineRich(text: string, citations: Citation[], keyPrefix: string) {
         <span
           key={key}
           title={title}
-          className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-slate-100 px-1 align-super text-[10px] font-medium text-slate-500"
+          className="mx-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded bg-surface-sunken px-1 align-super text-[10px] font-medium text-fg-subtle"
         >
           {cite[1]}
         </span>
@@ -129,7 +129,7 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
           <div key={key} className="overflow-x-auto">
             <table className="my-1 w-full border-collapse text-[12px]">
               <thead>
-                <tr className="border-b border-slate-200 text-[11px] text-slate-400">
+                <tr className="border-b border-line text-[11px] text-fg-faint">
                   {rows[0].map((cell, cellIndex) => (
                     <th key={cellIndex} className="px-2 py-1 text-left font-medium">
                       {inlineRich(cell, citations, `${key}-h-${cellIndex}`)}
@@ -137,11 +137,11 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-50">
+              <tbody className="divide-y divide-line-subtle">
                 {rows.slice(1).map((row, rowIndex) => (
                   <tr key={rowIndex}>
                     {row.map((cell, cellIndex) => (
-                      <td key={cellIndex} className="px-2 py-1 text-slate-600">
+                      <td key={cellIndex} className="px-2 py-1 text-fg-muted">
                         {inlineRich(cell, citations, `${key}-${rowIndex}-${cellIndex}`)}
                       </td>
                     ))}
@@ -160,7 +160,7 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
       const level = heading[1].length;
       const size = level <= 2 ? "text-[15px]" : "text-[14px]";
       nodes.push(
-        <div key={key} className={`${size} pt-1.5 font-semibold text-slate-900`}>
+        <div key={key} className={`${size} pt-1.5 font-semibold text-fg`}>
           {inlineRich(heading[2], citations, key)}
         </div>,
       );
@@ -170,7 +170,7 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
     if (bullet) {
       nodes.push(
         <div key={key} className="flex gap-2 pl-1">
-          <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-slate-400" />
+          <span className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-fg-faint" />
           <div>{inlineRich(bullet[1], citations, key)}</div>
         </div>,
       );
@@ -180,7 +180,7 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
     if (numbered) {
       nodes.push(
         <div key={key} className="flex gap-2 pl-1">
-          <span className="min-w-4 text-xs font-medium text-slate-400">{numbered[1]}.</span>
+          <span className="min-w-4 text-xs font-medium text-fg-faint">{numbered[1]}.</span>
           <div>{inlineRich(numbered[2], citations, key)}</div>
         </div>,
       );
@@ -192,7 +192,7 @@ function RichText({ text, citations }: { text: string; citations: Citation[] }) 
     }
     nodes.push(<div key={key}>{inlineRich(line, citations, key)}</div>);
   }
-  return <div className="space-y-1.5 text-[13.5px] leading-relaxed text-slate-700">{nodes}</div>;
+  return <div className="space-y-1.5 text-[13.5px] leading-relaxed text-fg-muted">{nodes}</div>;
 }
 
 function StepChips({ steps }: { steps: StepInfo[] }) {
@@ -215,18 +215,18 @@ function StepChips({ steps }: { steps: StepInfo[] }) {
             key={`${label}-${index}`}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] ${
               error
-                ? "border-rose-200 bg-rose-50 text-rose-600"
+                ? "border-rose-200 bg-rose-50 text-rose-600 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
                 : running
-                  ? "border-indigo-200 bg-indigo-50 text-indigo-600"
-                  : "border-slate-200 bg-slate-50 text-slate-500"
+                  ? "border-accent-line bg-accent-soft text-accent"
+                  : "border-line bg-surface-muted text-fg-subtle"
             }`}
           >
             {running && (
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
             )}
             {label}
             {!running && step.latencyMs !== undefined && (
-              <span className="text-slate-400">{step.latencyMs}ms</span>
+              <span className="text-fg-faint">{step.latencyMs}ms</span>
             )}
             {error && (
               <span className="max-w-[220px] truncate" title={errorText}>
@@ -262,20 +262,20 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
         {message.reasoning && (
           <button
             onClick={() => setShowReasoning((value) => !value)}
-            className="text-[11px] text-slate-400 hover:text-slate-600"
+            className="text-[11px] text-fg-faint hover:text-fg-muted"
           >
             {showReasoning ? "收起思考过程" : "查看思考过程"}
           </button>
         )}
         {showReasoning && (
-          <div className="whitespace-pre-wrap rounded-lg bg-slate-50 p-3 text-[11.5px] leading-relaxed text-slate-400">
+          <div className="whitespace-pre-wrap rounded-lg bg-surface-muted p-3 text-[11.5px] leading-relaxed text-fg-faint">
             {message.reasoning}
           </div>
         )}
         {hasBody && <RichText text={message.text} citations={message.citations} />}
         {!hasBody && message.status === "streaming" && (
-          <div className="flex items-center gap-2 text-xs text-slate-400">
-            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-200 border-t-indigo-500" />
+          <div className="flex items-center gap-2 text-xs text-fg-faint">
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-line border-t-accent" />
             正在生成…
           </div>
         )}
@@ -285,24 +285,24 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
           </div>
         ))}
         {message.citations.length > 0 && (
-          <div className="rounded-lg border border-slate-100 bg-slate-50/60 p-2.5">
+          <div className="rounded-lg border border-line-subtle bg-surface-muted p-2.5">
             <button
               onClick={() => setShowCitations((value) => !value)}
-              className="text-[11px] font-medium text-slate-500 hover:text-slate-700"
+              className="text-[11px] font-medium text-fg-subtle hover:text-fg-muted"
             >
               引用 {message.citations.length} 条 · {showCitations ? "收起" : "展开"}
             </button>
             {showCitations && (
               <ol className="mt-1.5 space-y-1">
                 {message.citations.map((citation, index) => (
-                  <li key={citation.documentId + index} className="text-[11.5px] text-slate-500">
-                    <span className="mr-1 text-slate-400">[{index + 1}]</span>
+                  <li key={citation.documentId + index} className="text-[11.5px] text-fg-subtle">
+                    <span className="mr-1 text-fg-faint">[{index + 1}]</span>
                     {citation.url ? (
                       <a
                         href={citation.url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-indigo-600 hover:underline"
+                        className="text-accent hover:underline"
                       >
                         {citation.title}
                       </a>
@@ -310,10 +310,10 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
                       <span>{citation.title}</span>
                     )}
                     {citation.section && (
-                      <span className="text-slate-400"> · {citation.section}</span>
+                      <span className="text-fg-faint"> · {citation.section}</span>
                     )}
                     {citation.customer && (
-                      <span className="text-slate-400"> · {citation.customer}</span>
+                      <span className="text-fg-faint"> · {citation.customer}</span>
                     )}
                   </li>
                 ))}
@@ -322,8 +322,8 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
           </div>
         )}
         {message.approvalId && (
-          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
-            <div className="text-xs text-amber-800">
+          <div className="alert-warning flex items-center justify-between gap-3 px-3 py-2.5">
+            <div className="text-xs">
               报告草稿已生成，需审批后才能对外发送。
             </div>
             <Link
@@ -335,14 +335,14 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
           </div>
         )}
         {message.error && (
-          <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+          <div className="alert-danger px-3 py-2 text-xs">
             {message.error}
           </div>
         )}
         {message.status !== "streaming" && (
-          <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex items-center gap-3 text-[11px] text-fg-faint">
             {message.status === "stopped" && <span>已停止</span>}
-            {message.status === "failed" && <span className="text-rose-500">生成失败</span>}
+            {message.status === "failed" && <span className="text-rose-500 dark:text-rose-400">生成失败</span>}
             {message.status === "waiting_approval" && <span>等待审批</span>}
             {message.latencyMs !== undefined && <span>{(message.latencyMs / 1000).toFixed(1)}s</span>}
             {message.usage && message.usage.completionTokens > 0 && (
@@ -352,8 +352,8 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
             <button
               onClick={() => rate(1)}
               disabled={feedback !== 0}
-              className={`rounded px-1.5 py-0.5 hover:bg-slate-100 ${
-                feedback === 1 ? "text-emerald-600" : "text-slate-400"
+              className={`rounded px-1.5 py-0.5 hover:bg-surface-sunken ${
+                feedback === 1 ? "text-emerald-600 dark:text-emerald-400" : "text-fg-faint"
               }`}
               title="答案有帮助"
             >
@@ -362,8 +362,8 @@ function AssistantBubble({ message }: { message: AssistantMessage }) {
             <button
               onClick={() => rate(-1)}
               disabled={feedback !== 0}
-              className={`rounded px-1.5 py-0.5 hover:bg-slate-100 ${
-                feedback === -1 ? "text-rose-600" : "text-slate-400"
+              className={`rounded px-1.5 py-0.5 hover:bg-surface-sunken ${
+                feedback === -1 ? "text-rose-600 dark:text-rose-400" : "text-fg-faint"
               }`}
               title="答案有问题"
             >
@@ -636,11 +636,11 @@ export default function ChatPage() {
   const sessionList = (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between px-3 py-2.5">
-        <span className="text-xs font-medium text-slate-400">会话</span>
+        <span className="text-xs font-medium text-fg-faint">会话</span>
         <button
           onClick={newSession}
           disabled={streaming}
-          className="rounded-md px-2 py-1 text-xs font-medium text-indigo-600 hover:bg-indigo-50 disabled:opacity-40"
+          className="rounded-md px-2 py-1 text-xs font-medium text-accent hover:bg-accent-soft disabled:opacity-40"
         >
           + 新会话
         </button>
@@ -648,7 +648,7 @@ export default function ChatPage() {
       <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
         {sessionsLoading && <Spinner label="加载会话…" />}
         {!sessionsLoading && sessions.length === 0 && (
-          <div className="px-2 py-6 text-center text-xs text-slate-400">暂无会话</div>
+          <div className="px-2 py-6 text-center text-xs text-fg-faint">暂无会话</div>
         )}
         {sessions.map((session) => (
           <button
@@ -656,12 +656,12 @@ export default function ChatPage() {
             onClick={() => openSession(session.id)}
             className={`group flex w-full items-center gap-1 rounded-lg px-2.5 py-2 text-left text-xs transition-colors ${
               session.id === activeId
-                ? "bg-indigo-50 text-indigo-700"
-                : "text-slate-600 hover:bg-slate-50"
+                ? "bg-accent-soft text-accent-fg"
+                : "text-fg-muted hover:bg-surface-muted"
             }`}
           >
             <span className="min-w-0 flex-1 truncate">{session.title}</span>
-            <span className="shrink-0 text-[10px] text-slate-300 group-hover:hidden">
+            <span className="shrink-0 text-[10px] text-fg-ghost group-hover:hidden">
               {session.messageCount}
             </span>
             <span
@@ -671,7 +671,7 @@ export default function ChatPage() {
               onKeyDown={(event) => {
                 if (event.key === "Enter") deleteSession(session.id, event as unknown as React.MouseEvent);
               }}
-              className="hidden shrink-0 rounded p-0.5 text-slate-400 hover:text-rose-500 group-hover:block"
+              className="hidden shrink-0 rounded p-0.5 text-fg-faint hover:text-rose-500 dark:text-rose-400 group-hover:block"
               title="删除会话"
             >
               ×
@@ -688,16 +688,16 @@ export default function ChatPage() {
         {sessionList}
       </aside>
       <section className="card flex min-h-[70vh] flex-1 flex-col overflow-hidden">
-        <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
+        <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
           <div className="flex items-baseline gap-2">
-            <h1 className="text-sm font-semibold text-slate-900">AI 助手</h1>
-            <span className="text-[11px] text-slate-400">
+            <h1 className="text-sm font-semibold text-fg">AI 助手</h1>
+            <span className="text-[11px] text-fg-faint">
               基于客户数据与知识库回答，数字均可复算
             </span>
           </div>
           {streaming && (
-            <span className="flex items-center gap-1.5 text-[11px] text-indigo-500">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+            <span className="flex items-center gap-1.5 text-[11px] text-accent">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
               生成中
             </span>
           )}
@@ -716,7 +716,7 @@ export default function ChatPage() {
                   <button
                     key={item}
                     onClick={() => send(item)}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-left text-xs text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50/40 hover:text-indigo-700"
+                    className="rounded-lg border border-line bg-surface px-3 py-2.5 text-left text-xs text-fg-muted transition hover:border-accent-line hover:bg-accent-soft hover:text-accent-fg"
                   >
                     {item}
                   </button>
@@ -740,7 +740,7 @@ export default function ChatPage() {
           <div ref={bottomRef} />
         </div>
 
-        <div className="border-t border-slate-100 p-3">
+        <div className="border-t border-line-subtle p-3">
           <div className="flex items-end gap-2">
             <textarea
               ref={textareaRef}
@@ -749,12 +749,12 @@ export default function ChatPage() {
               onKeyDown={onKeyDown}
               rows={2}
               placeholder="输入问题，Enter 发送，Shift+Enter 换行"
-              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+              className="max-h-40 min-h-[44px] flex-1 resize-none rounded-xl border border-line px-3 py-2.5 text-sm text-fg outline-none transition focus:border-accent-line-strong focus:ring-2 focus:ring-accent-ring"
             />
             {streaming ? (
               <button
                 onClick={stop}
-                className="btn h-[44px] border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                className="btn h-[44px] border border-line bg-surface text-fg-muted hover:bg-surface-muted"
               >
                 停止
               </button>
@@ -768,7 +768,7 @@ export default function ChatPage() {
               </button>
             )}
           </div>
-          <div className="mt-1.5 flex justify-between text-[10.5px] text-slate-400">
+          <div className="mt-1.5 flex justify-between text-[10.5px] text-fg-faint">
             <span>数字来自平台数据，口径以回答中的「数据截止日期」为准；预测为估计值。</span>
             <span>报告类内容需经理/管理员审批后发送</span>
           </div>

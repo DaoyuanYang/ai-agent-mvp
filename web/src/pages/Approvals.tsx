@@ -7,10 +7,10 @@ import { EmptyState, PageHeader, Segmented, Spinner } from "../components/ui";
 import { fmtDate } from "../lib/format";
 
 const STATUS_STYLE: Record<string, { label: string; chip: string }> = {
-  pending: { label: "待审批", chip: "bg-amber-50 text-amber-700" },
-  approved: { label: "已通过", chip: "bg-emerald-50 text-emerald-700" },
-  rejected: { label: "已拒绝", chip: "bg-rose-50 text-rose-700" },
-  expired: { label: "已过期", chip: "bg-slate-100 text-slate-500" },
+  pending: { label: "待审批", chip: "chip-warning" },
+  approved: { label: "已通过", chip: "chip-success" },
+  rejected: { label: "已拒绝", chip: "chip-danger" },
+  expired: { label: "已过期", chip: "chip-neutral" },
 };
 
 const SEND_LABEL: Record<string, string> = {
@@ -124,7 +124,7 @@ export default function ApprovalsPage() {
       />
 
       {notice && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+        <div className="alert-success px-3 py-2 text-xs">
           {notice}
         </div>
       )}
@@ -138,28 +138,28 @@ export default function ApprovalsPage() {
               hint="在 AI 助手里生成报告草稿后，会在这里等待审批。"
             />
           )}
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-line-subtle">
             {items.map((item) => (
               <button
                 key={item.approvalId}
                 onClick={() => select(item)}
                 className={`w-full px-3.5 py-3 text-left transition-colors ${
-                  item.approvalId === selectedId ? "bg-indigo-50/60" : "hover:bg-slate-50"
+                  item.approvalId === selectedId ? "bg-accent-soft" : "hover:bg-surface-muted"
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-medium text-slate-800">
+                  <span className="truncate text-xs font-medium text-fg">
                     {item.title ?? "报告草稿"}
                   </span>
                   <span
                     className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
-                      STATUS_STYLE[item.status]?.chip ?? "bg-slate-100 text-slate-500"
+                      STATUS_STYLE[item.status]?.chip ?? "bg-surface-sunken text-fg-subtle"
                     }`}
                   >
                     {STATUS_STYLE[item.status]?.label ?? item.status}
                   </span>
                 </div>
-                <div className="mt-1 flex items-center gap-2 text-[10.5px] text-slate-400">
+                <div className="mt-1 flex items-center gap-2 text-[10.5px] text-fg-faint">
                   <span>{fmtDate(item.expiresAt)} 过期</span>
                   <span>·</span>
                   <span className="truncate">{item.draft?.slice(0, 40) ?? ""}</span>
@@ -177,13 +177,13 @@ export default function ApprovalsPage() {
             <div className="space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
+                  <h2 className="text-sm font-semibold text-fg">
                     {selected.title ?? "报告草稿"}
                   </h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-fg-faint">
                     <span
                       className={`rounded-full px-1.5 py-0.5 ${
-                        STATUS_STYLE[selected.status]?.chip ?? "bg-slate-100 text-slate-500"
+                        STATUS_STYLE[selected.status]?.chip ?? "bg-surface-sunken text-fg-subtle"
                       }`}
                     >
                       {STATUS_STYLE[selected.status]?.label ?? selected.status}
@@ -196,25 +196,25 @@ export default function ApprovalsPage() {
                 </div>
               </div>
 
-              <div className="max-h-[46vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-slate-100 bg-slate-50/60 p-3.5 text-[13px] leading-relaxed text-slate-700">
+              <div className="max-h-[46vh] overflow-y-auto whitespace-pre-wrap rounded-lg border border-line-subtle bg-surface-muted p-3.5 text-[13px] leading-relaxed text-fg-muted">
                 {selected.draft ?? "（无草稿内容）"}
               </div>
 
               {selected.citations.length > 0 && (
                 <div>
-                  <div className="mb-1 text-[11px] font-medium text-slate-500">
+                  <div className="mb-1 text-[11px] font-medium text-fg-subtle">
                     引用 {selected.citations.length} 条
                   </div>
                   <ol className="space-y-1">
                     {selected.citations.map((citation, index) => (
-                      <li key={citation.documentId + index} className="text-[11.5px] text-slate-500">
-                        <span className="mr-1 text-slate-400">[{index + 1}]</span>
+                      <li key={citation.documentId + index} className="text-[11.5px] text-fg-subtle">
+                        <span className="mr-1 text-fg-faint">[{index + 1}]</span>
                         {citation.url ? (
                           <a
                             href={citation.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-indigo-600 hover:underline"
+                            className="text-accent hover:underline"
                           >
                             {citation.title}
                           </a>
@@ -222,7 +222,7 @@ export default function ApprovalsPage() {
                           citation.title
                         )}
                         {citation.section && (
-                          <span className="text-slate-400"> · {citation.section}</span>
+                          <span className="text-fg-faint"> · {citation.section}</span>
                         )}
                       </li>
                     ))}
@@ -231,13 +231,13 @@ export default function ApprovalsPage() {
               )}
 
               {selected.status === "pending" && canDecide && (
-                <div className="space-y-2 border-t border-slate-100 pt-3">
+                <div className="space-y-2 border-t border-line-subtle pt-3">
                   <textarea
                     value={comment}
                     onChange={(event) => setComment(event.target.value)}
                     rows={2}
                     placeholder="审批意见（可选，拒绝时建议填写）"
-                    className="w-full resize-none rounded-lg border border-slate-200 px-3 py-2 text-xs outline-none focus:border-indigo-300 focus:ring-2 focus:ring-indigo-100"
+                    className="w-full resize-none rounded-lg border border-line px-3 py-2 text-xs outline-none focus:border-accent-line-strong focus:ring-2 focus:ring-accent-ring"
                   />
                   <div className="flex gap-2">
                     <button
@@ -250,7 +250,7 @@ export default function ApprovalsPage() {
                     <button
                       onClick={() => decide("rejected")}
                       disabled={deciding}
-                      className="btn border border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
+                      className="btn-danger"
                     >
                       拒绝
                     </button>
@@ -259,7 +259,7 @@ export default function ApprovalsPage() {
               )}
 
               {selected.status !== "pending" && (
-                <div className="border-t border-slate-100 pt-3 text-[11.5px] text-slate-500">
+                <div className="border-t border-line-subtle pt-3 text-[11.5px] text-fg-subtle">
                   处理结果：{STATUS_STYLE[selected.status]?.label ?? selected.status}
                   {selected.decidedAt && ` · ${selected.decidedAt.slice(0, 16).replace("T", " ")}`}
                   {selected.comment && ` · 意见：${selected.comment}`}
@@ -267,12 +267,12 @@ export default function ApprovalsPage() {
                 </div>
               )}
               {error && (
-                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                <div className="alert-danger px-3 py-2 text-xs">
                   {error}
                 </div>
               )}
               {selected.status === "pending" && !canDecide && (
-                <div className="text-[11.5px] text-slate-400">
+                <div className="text-[11.5px] text-fg-faint">
                   仅经理/管理员可处理审批。
                 </div>
               )}

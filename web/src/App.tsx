@@ -15,7 +15,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   if (loading) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-slate-400">
+      <div className="flex h-full items-center justify-center text-sm text-fg-faint">
         正在加载…
       </div>
     );
