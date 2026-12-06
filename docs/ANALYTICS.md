@@ -111,11 +111,11 @@
 
 ## 7. 自由 SQL 守卫
 
-`run_sql` 仅 admin/manager。四层防护（`app/analytics/sql_guard.py` + 只读连接）：
+`run_sql` 仅 admin/manager。入口是 chat 的 `sql` 意图：用户明确要求直连数据库（或直接贴 `select ...`）时，LLM 依据 `app/agent/sql.py` 的表/列目录生成一条查询，数字由数据库计算；生成的 SQL 与用户手写 SQL 走同一套守卫。四层防护（`app/analytics/sql_guard.py` + 只读连接）：
 
 1. **语句形态**：只允许单条 `SELECT` / `WITH`；结尾分号会被去掉，中间出现分号直接拒绝。
 2. **关键字黑名单**：insert/update/delete/drop/alter/create/truncate/grant/revoke/copy/call/do/vacuum/analyze/refresh/reindex/listen/notify/set/reset/prepare/execute，以及 `pg_sleep`、`pg_read_file`、`pg_ls_dir`、`lo_import`、`dblink`、`current_setting`；字符串字面量先剥离再检查，避免数据里的词误伤。禁止 `information_schema` / `pg_catalog`。
-3. **表白名单**：只能引用 8 张 `biz` 表（customers、customer_ai_quota、customer_ai_quota_summary、customer_profile、customer_assignments、customer_quota_entitlement、customer_contact、customer_service_ticket）。必须写 schema 全名；CTE 名不算表。
+3. **表白名单**：只能引用 8 张 `biz` 表（customers、customer_ai_quota、customer_ai_quota_summary、customer_profile、customer_assignments、customer_quota_entitlement、customer_contact、customer_service_ticket）。必须写 schema 全名；CTE 名不算表；禁双引号标识符（否则可绕过白名单）。
 4. **运行时**：`SET TRANSACTION READ ONLY`、`statement_timeout=5000ms`、无 LIMIT 时自动追加 `LIMIT 200`，连接使用 `DATABASE_READONLY_URL`（`agent_readonly` 角色，只有 `biz` 的 SELECT 权限）。
 
 拒绝时抛 `SQLGuardError`，由工具层转成可读错误，不重试、不改写 SQL。

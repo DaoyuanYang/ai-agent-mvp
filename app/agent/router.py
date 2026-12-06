@@ -32,6 +32,7 @@ GENERIC_NAME_TOKENS = {
 
 INTENTS = (
     "report",
+    "sql",
     "portfolio",
     "opportunity",
     "forecast",
@@ -47,6 +48,30 @@ PORTFOLIO_WORDS = ("红黄绿", "分层", "风险客户", "哪些客户有风险
 OPPORTUNITY_WORDS = ("商机", "扩容", "增购", "cross-sell", "crosssell", "升级机会")
 FORECAST_WORDS = ("预测", "未来", "接下来", "预计", "会超", "将超", "超用")
 QUOTA_WORDS = ("额度", "burn", "预警", "用完", "配额", "危险")
+# Explicit direct-database requests; ordinary business questions keep going
+# to the curated intents (see `wants_sql`).
+SQL_WORDS = ("sql", "查库")
+SQL_DB_WORDS = ("数据库", "数据表", "底表", "原始数据")
+SQL_RETRIEVAL_WORDS = (
+    "查",
+    "列出",
+    "统计",
+    "多少",
+    "有哪些",
+    "明细",
+    "导出",
+    "读取",
+    "访问",
+)
+RAW_SQL = re.compile(r"^\s*(?:select|with)\b", re.IGNORECASE)
+RAW_SQL_FROM = re.compile(r"\bfrom\b", re.IGNORECASE)
+
+
+def looks_like_raw_sql(text: str) -> bool:
+    """Pasted SQL must reference a table, so "WITH 子句怎么写" stays a question."""
+    return RAW_SQL.match(text.strip()) is not None and RAW_SQL_FROM.search(text) is not None
+
+
 USAGE_WORDS = (
     "用了多少",
     "用量",
@@ -240,9 +265,25 @@ def _has(question: str, words: tuple[str, ...]) -> bool:
     return any(word.lower() in lowered for word in words)
 
 
-def classify(question: str) -> str:
-    if _has(question, REPORT_WORDS):
+def wants_sql(question: str) -> bool:
+    """True for an explicit request to read the database directly.
+
+    Deliberately narrow: pasted SQL, the word "SQL"/"查库", or a database
+    word paired with a retrieval verb. "数据库为什么没数据" stays a
+    knowledge question.
+    """
+    text = question.strip()
+    if looks_like_raw_sql(text) or _has(text, SQL_WORDS):
+        return True
+    return _has(text, SQL_DB_WORDS) and _has(text, SQL_RETRIEVAL_WORDS)
+
+
+def classify(question: str, *, allow_sql: bool = True) -> str:
+    raw_sql = looks_like_raw_sql(question)
+    if _has(question, REPORT_WORDS) and not raw_sql:
         return "report"
+    if allow_sql and (raw_sql or wants_sql(question)):
+        return "sql"
     if _has(question, PORTFOLIO_WORDS):
         return "portfolio"
     if _has(question, OPPORTUNITY_WORDS):
@@ -267,10 +308,16 @@ def classify(question: str) -> str:
     return "knowledge"
 
 
-def route(question: str, refs: list[CustomerRef], anchor: date) -> Route:
+def route(
+    question: str,
+    refs: list[CustomerRef],
+    anchor: date,
+    *,
+    allow_sql: bool = True,
+) -> Route:
     question = question.strip()
     result = Route()
-    result.intent = classify(question)
+    result.intent = classify(question, allow_sql=allow_sql)
     mentioned = match_customers(question, refs)
     result.customer_names = mentioned
     result.all_customers = _has(

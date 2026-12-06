@@ -60,6 +60,9 @@ def validate(sql: str) -> str:
         raise SQLGuardError("查询包含禁止的关键字或函数")
     if "information_schema" in stripped.lower() or "pg_catalog" in stripped.lower():
         raise SQLGuardError("不允许访问系统目录")
+    # Quoted identifiers would bypass the unquoted table whitelist below.
+    if '"' in stripped:
+        raise SQLGuardError("不支持双引号标识符")
 
     tables = {match.group(1).lower() for match in TABLE_REF.finditer(stripped)}
     tables = {table.rstrip(")") for table in tables}
