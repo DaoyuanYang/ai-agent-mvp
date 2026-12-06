@@ -2,13 +2,14 @@
 
 Real customer names stay on the server. Everything that leaves the process --
 API payloads, SSE frames, LLM prompts, report drafts, audit notifications and
-structured logs -- is rewritten to a stable alias such as ``客户A``.
+structured logs -- is rewritten to a realistic synthetic company name such as
+``星海科技有限公司``. The underlying customer rows and numbers are untouched.
 
-Aliases are derived from the caller's visible customer set: visible names are
-sorted first, then every remaining customer, so a member always sees compact
-aliases while references to customers outside their scope are still masked.
-The mapping is computed in memory and never serialised to a client, prompt or
-log line.
+Names are derived from the caller's visible customer set: visible names are
+sorted first, then every remaining customer, so a member's own customers are
+stable within their session while references to customers outside their scope
+are still masked. The mapping is computed in memory and never serialised to a
+client, prompt or log line.
 
 The module deliberately has no database dependency: callers build a masker
 from a name list (see :mod:`app.services.masking`) and pass it down.
@@ -21,45 +22,16 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-ALIAS_PREFIX = "客户"
+from app.core.fake_names import iter_fake_names
 
 # Hard cap for recursion inside log/JSON values. Payloads are shallow; this
 # only protects the logging processor from pathological objects.
 _MAX_DEPTH = 12
 
 
-def alias_for(index: int) -> str:
-    """Return the Excel-style alias for a zero-based index (A, B, ..., AA)."""
-
-    if index < 0:
-        raise ValueError("alias index must be non-negative")
-    letters = ""
-    value = index
-    while True:
-        letters = chr(ord("A") + value % 26) + letters
-        value = value // 26 - 1
-        if value < 0:
-            break
-    return f"{ALIAS_PREFIX}{letters}"
-
-
-def alias_index(alias: str) -> int | None:
-    """Return the zero-based index of an alias, or ``None`` if it is not one."""
-
-    if not alias.startswith(ALIAS_PREFIX):
-        return None
-    letters = alias[len(ALIAS_PREFIX) :]
-    if not letters or any(letter < "A" or letter > "Z" for letter in letters):
-        return None
-    value = 0
-    for letter in letters:
-        value = value * 26 + (ord(letter) - ord("A") + 1)
-    return value - 1
-
-
 @dataclass
 class NameMasker:
-    """Bidirectional real-name/alias mapping plus text replacement helpers."""
+    """Bidirectional real-name/fake-name mapping plus text replacement helpers."""
 
     real_to_alias: dict[str, str]
     alias_to_real: dict[str, str]
@@ -99,7 +71,8 @@ class NameMasker:
 
         ``groups`` maps a canonical customer name to extra spellings (aliases)
         that should also be masked. When ``visible`` is provided, those names
-        receive the lowest aliases so a member's own customers stay compact.
+        receive the first synthetic names so a member's own customers are
+        consistent with their dashboard.
         """
 
         canonical = sorted(name for name in groups if name)
@@ -107,12 +80,35 @@ class NameMasker:
             visible_set = set(visible) & set(canonical)
             canonical = sorted(visible_set) + [name for name in canonical if name not in visible_set]
 
+        real_variants: list[str] = []
+        for name in canonical:
+            real_variants.append(name)
+            real_variants.extend(variant for variant in (groups.get(name) or ()) if variant)
+        real_variants = list(dict.fromkeys(real_variants))
+        real_pattern = (
+            re.compile("|".join(re.escape(name) for name in real_variants))
+            if real_variants
+            else None
+        )
+
+        # Pick synthetic names that cannot contain a known real name. This
+        # keeps the later text-masking pass from rewriting part of a fake name.
+        fake_names: list[str] = []
+        for candidate in iter_fake_names():
+            if real_pattern is not None and real_pattern.search(candidate):
+                continue
+            fake_names.append(candidate)
+            if len(fake_names) == len(canonical):
+                break
+        while len(fake_names) < len(canonical):
+            fake_names.append(f"示例企业{len(fake_names) + 1:04d}有限公司")
+
         real_to_alias: dict[str, str] = {}
         alias_to_real: dict[str, str] = {}
         variant_to_alias: dict[str, str] = {}
         variants: list[str] = []
         for index, name in enumerate(canonical):
-            alias = alias_for(index)
+            alias = fake_names[index]
             real_to_alias[name] = alias
             alias_to_real[alias] = name
             variant_to_alias[name] = alias

@@ -141,7 +141,9 @@ async def test_member_sees_only_assigned_customers(client, cleanup):
     customers_response = await client.get("/api/me/customers")
     customers = customers_response.json()["customers"]
     names = {c["name"] for c in customers}
-    assert names == {"客户A"}
+    assert len(names) == 1
+    assert assigned_name not in names
+    assert any("有限公司" in name for name in names)
     assert assigned_name not in customers_response.text
     assert other_name not in customers_response.text
 
