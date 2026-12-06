@@ -202,6 +202,8 @@ def test_sql_guard():
         validate("select * from biz.customers where 1=1 or pg_sleep(5) is null")
     with pytest.raises(SQLGuardError):
         validate("select * from customers")
+    with pytest.raises(SQLGuardError):
+        validate('select * from biz.customers, "agent"."users"')
     assert validate(
         "with x as (select * from biz.customers) select count(*) from x"
     ).startswith("with")

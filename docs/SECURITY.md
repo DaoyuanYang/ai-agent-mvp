@@ -79,7 +79,7 @@ OR fde_name / csm_name / rm_name = users.name
 `run_sql` 只对 admin/manager 开放（详见 [ANALYTICS.md §7](ANALYTICS.md#7-自由-sql-守卫)）。chat 的 `sql` 意图会把自然语言交给 LLM 生成 SQL，生成的语句同样先过守卫；member 既不会命中该意图，直接调用工具也会被拒绝。具体四层是：
 
 1. 单条 SELECT/WITH，禁分号与 DDL/DML/系统函数；
-2. 仅 8 张 `biz` 白名单表，必须 schema 全名，禁系统目录；
+2. 仅 8 张 `biz` 白名单表，必须 schema 全名，禁系统目录，禁双引号标识符（会绕过表名匹配）；
 3. `LIMIT 200`（缺省自动补），`statement_timeout=5s`；
 4. 连接使用 `DATABASE_READONLY_URL` 对应角色 `agent_readonly`，只授予 `biz` 的 `USAGE` + `SELECT`（`scripts/grant_readonly.py` 幂等执行）。
 
