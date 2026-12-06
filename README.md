@@ -125,8 +125,9 @@ uv run pytest -q -m integration  # 需要本地 PostgreSQL / Redis
 | `POST /api/feedback` | `{runId, rating: 1\|0\|-1, reason?}` |
 
 - 编排拓扑：`router → 意图工具 → synthesize → 审批闸门`（`app/agent/graph.py`，自研 async generator；见 [ADR 0001](docs/adr/0001-agent-orchestrator.md)）。
-- 意图：知识问答、用量分析、额度预警、用量预测、报告生成、客户组合、商机测算；规则路由，实体（客户名/时间范围）抽取出错会走 clarify。
+- 意图：知识问答、用量分析、额度预警、用量预测、报告生成、客户组合、商机测算、直连数据库；规则路由，实体（客户名/时间范围）抽取出错会走 clarify。
 - 所有数字来自 SQL 工具（`biz` 只读），LLM 只负责叙述；回答中的 `[n]` 对应 `citation` 事件，前端可点击。
+- 直连数据库：admin/manager 明确说「用 SQL / 直接查数据库 / 数据库里有多少…」或直接贴 `select ...` 时，走 `run_sql`（LLM 只生成 SQL，数字由数据库计算；只读连接 + 表白名单 + 超时 + LIMIT 200，见 [docs/ANALYTICS.md §7](docs/ANALYTICS.md#7-自由-sql-守卫)）。
 - 权限：`member` 提问未授权客户会被工具拒绝并返回「不在你的可见范围内」；`run_sql` 仅 admin/manager。
 - 停止/断连：客户端断开后由后台任务把 run 落库为 `stopped / client_disconnected`，不会残留 `running`。
 - 成本：每个 run 记录 token 与 `cost_cny`（价目表见 `.env` 的 `LLM_PRICE_*`）。

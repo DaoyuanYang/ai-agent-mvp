@@ -8,10 +8,12 @@ dashboard (`SERIES` columns, data-edge anchor), never by the model.
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import distinct_on as pg_distinct_on
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics import opportunity, portfolio
@@ -753,10 +755,36 @@ async def tool_portfolio(
     }
 
 
+def _json_safe(value):
+    """Convert DB scalars to JSON-safe values for prompts, events and run_steps."""
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    return value
+
+
 async def tool_run_sql(db: AsyncSession, user: User, sql: str) -> dict:
     if user.role not in {"admin", "manager"}:
         raise PermissionError("run_sql 仅对 manager/admin 开放")
-    safe_sql = validate_sql(sql)
+    try:
+        safe_sql = validate_sql(sql)
+    except SQLGuardError as exc:
+        return {
+            "tool": "run_sql",
+            "sql": sql,
+            "error": f"SQL 校验未通过：{exc}",
+            "columns": [],
+            "rows": [],
+            "rowCount": 0,
+            "limit": MAX_ROWS,
+        }
     from app.db.session import get_readonly_session_factory
 
     factory = get_readonly_session_factory()
@@ -766,7 +794,21 @@ async def tool_run_sql(db: AsyncSession, user: User, sql: str) -> dict:
             await ro.execute(text(f"SET LOCAL statement_timeout = '{TIMEOUT_MS}ms'"))
             result = await ro.execute(text(safe_sql))
             columns = list(result.keys())
-            rows = [dict(zip(columns, row, strict=True)) for row in result.fetchmany(MAX_ROWS)]
+            rows = [
+                {column: _json_safe(value) for column, value in zip(columns, row, strict=True)}
+                for row in result.fetchmany(MAX_ROWS)
+            ]
+        except SQLAlchemyError as exc:
+            detail = getattr(exc, "orig", None) or exc
+            return {
+                "tool": "run_sql",
+                "sql": safe_sql,
+                "error": f"查询执行失败：{type(exc).__name__} {str(detail)[:300]}",
+                "columns": [],
+                "rows": [],
+                "rowCount": 0,
+                "limit": MAX_ROWS,
+            }
         finally:
             await ro.rollback()
     return {

@@ -25,6 +25,7 @@ from app.agent.cancellation import clear as clear_cancel
 from app.agent.llm import ChatClient, LLMError, LLMUsage, estimate_cost
 from app.agent.router import Route, load_customer_refs
 from app.agent.router import route as route_question
+from app.agent.sql import extract_sql, generate_sql, looks_like_sql
 from app.core.config import get_settings
 from app.core.masking import NameMasker, StreamingMasker
 from app.db.models.agent import Message, Run, RunStep, Session, User
@@ -148,7 +149,12 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
         masker = ctx.masker or await build_masker(ctx.db, ctx.scope)
         refs = await load_customer_refs(ctx.db)
         routing_question = masker.unmask_text(ctx.question) or ctx.question
-        routed: Route = route_question(routing_question, refs, ctx.anchor)
+        routed: Route = route_question(
+            routing_question,
+            refs,
+            ctx.anchor,
+            allow_sql=ctx.user.role in {"admin", "manager"},
+        )
         route_display = masker.mask_value(routed.as_dict())
         yield "step", {"node": "router", "status": "done", "detail": route_display}
         await _persist_step(
@@ -238,7 +244,40 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
             )
             return result
 
-        if routed.intent == "knowledge":
+        if routed.intent == "sql":
+
+            async def _read_database() -> dict:
+                nonlocal usage
+                candidate = (
+                    extract_sql(routing_question)
+                    if looks_like_sql(routing_question) or "```" in routing_question
+                    else ""
+                )
+                if not candidate:
+                    # The model must only see fake names; unmask the SQL it
+                    # returns before executing so filters hit real rows.
+                    sql_question = masker.mask_text(ctx.question) or ""
+                    generated, sql_usage = await generate_sql(
+                        ctx.client,
+                        sql_question,
+                        ctx.anchor.isoformat(),
+                        start=routed.start.isoformat() if routed.start else None,
+                        end=routed.end.isoformat() if routed.end else None,
+                    )
+                    usage = LLMUsage(
+                        prompt_tokens=usage.prompt_tokens + sql_usage.prompt_tokens,
+                        completion_tokens=usage.completion_tokens + sql_usage.completion_tokens,
+                    )
+                    candidate = masker.unmask_text(generated) or generated
+                if not candidate:
+                    return {
+                        "tool": "run_sql",
+                        "error": "没能把这个请求转换成只读 SQL；请说明要查的表、字段或指标后再试。",
+                    }
+                return await tools.tool_run_sql(ctx.db, ctx.user, candidate)
+
+            await call_tool("run_sql", _read_database)
+        elif routed.intent == "knowledge":
             await call_tool(
                 "rag_search",
                 lambda: tools.tool_rag_search(
@@ -396,7 +435,11 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                     if visible:
                         yield "token", {"content": visible, "kind": "reasoning"}
                 elif "usage" in item:
-                    usage = _usage_or_estimate(item["usage"], "".join(answer_parts))
+                    stream_usage = _usage_or_estimate(item["usage"], "".join(answer_parts))
+                    usage = LLMUsage(
+                        prompt_tokens=usage.prompt_tokens + stream_usage.prompt_tokens,
+                        completion_tokens=usage.completion_tokens + stream_usage.completion_tokens,
+                    )
         tail = content_masker.flush()
         if tail:
             answer_parts.append(tail)

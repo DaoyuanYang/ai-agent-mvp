@@ -31,17 +31,20 @@ Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落�
 | 优先级 | 意图 | 触发词（任一） | 使用的工具 |
 |---|---|---|---|
 | 1 | `report` | 报告、写一份、生成一份、草稿、出一份 | 360 + usage(90d,图表) + 额度预警 + rag |
-| 2 | `portfolio` | 红黄绿、分层、风险客户、哪些客户有风险、客户组合、健康度 | `portfolio_health` |
-| 3 | `opportunity` | 商机、扩容、增购、cross-sell、升级机会 | `score_opportunity`（最多 3 家） |
-| 4 | `knowledge`（定义类） | 含「标准/定义/口径/方法论」且不含「多少/目前/现在/哪些/哪几家/预测/未来」 | `rag_search` |
-| 5 | `quota_alerts` | 同时含预测类词（预测/未来/接下来/预计/会超/将超/超用）与额度类词（额度/burn/预警/用完/配额/危险） | `get_quota_alerts` |
-| 6 | `forecast` | 预测类词 | `forecast_usage` |
-| 7 | `quota_alerts` | 额度类词 | `get_quota_alerts` |
-| 8 | `usage_analysis` | 用了多少、用量、消耗、趋势、画、图表、对比、掉了、下降、上涨、涨了、环比、同比、明细、多少 | `query_usage`（+ 条件性 rag） |
-| 9 | `customer_360` | 情况、画像、全貌、关键人、联系人、组织、背景、续约、合作历史 | `get_customer_360` + `rag_search` |
-| 10 | `knowledge` | 兜底 | `rag_search` |
+| 2 | `sql` | 直接贴 `select ...`；或含「SQL/查库」；或「数据库/数据表/底表/原始数据」+ 查询动词（查、列出、统计、多少、有哪些、明细、导出、读取、访问）。仅 admin/manager | `run_sql`（LLM 只生成 SQL） |
+| 3 | `portfolio` | 红黄绿、分层、风险客户、哪些客户有风险、客户组合、健康度 | `portfolio_health` |
+| 4 | `opportunity` | 商机、扩容、增购、cross-sell、升级机会 | `score_opportunity`（最多 3 家） |
+| 5 | `knowledge`（定义类） | 含「标准/定义/口径/方法论」且不含「多少/目前/现在/哪些/哪几家/预测/未来」 | `rag_search` |
+| 6 | `quota_alerts` | 同时含预测类词（预测/未来/接下来/预计/会超/将超/超用）与额度类词（额度/burn/预警/用完/配额/危险） | `get_quota_alerts` |
+| 7 | `forecast` | 预测类词 | `forecast_usage` |
+| 8 | `quota_alerts` | 额度类词 | `get_quota_alerts` |
+| 9 | `usage_analysis` | 用了多少、用量、消耗、趋势、画、图表、对比、掉了、下降、上涨、涨了、环比、同比、明细、多少 | `query_usage`（+ 条件性 rag） |
+| 10 | `customer_360` | 情况、画像、全貌、关键人、联系人、组织、背景、续约、合作历史 | `get_customer_360` + `rag_search` |
+| 11 | `knowledge` | 兜底 | `rag_search` |
 
-第 4 条的存在是为了让「额度 burn rate 的判断标准是什么」走知识库，而不是当成实时预警。
+第 5 条的存在是为了让「额度 burn rate 的判断标准是什么」走知识库，而不是当成实时预警。
+
+`sql` 是显式直连数据库的逃生口，不抢普通业务问题：`谷雨上个月用了多少` 仍走 `usage_analysis`；`数据库为什么没有数据` 仍走 `knowledge`。member 不会命中该意图（`route(..., allow_sql=False)`），即使命中 `run_sql` 也会拒绝。
 
 `usage_analysis` / `customer_360` / `forecast` / `opportunity` 四类**必须有主体**：未匹配到客户且未出现全量词时降级为 `clarify`，直接返回澄清话术（不调 LLM、不产生数字）。
 
@@ -90,7 +93,7 @@ Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落�
 | `forecast_usage` | 客户/全量、horizon_days | 用近 56 天拟合未来 1–180 天，含区间、置信度、方法、basis 与图表 |
 | `score_opportunity` | 客户名 | L1/L2/L3 明细、保守/中性/激进三档、输入快照 |
 | `portfolio_health` | anchor、limit=30 | 每客户红/黄/绿/未知 + 逐条原因 + burn/预测进度/30 天趋势/HHI/到期天数 |
-| `run_sql` | 用户、SQL | 仅 admin/manager；四层守卫详见 [ANALYTICS.md §7](ANALYTICS.md#7-自由-sql-守卫) |
+| `run_sql` | 用户、SQL | 由 `sql` 意图触发；仅 admin/manager；LLM 依据 `app/agent/sql.py` 生成的表/列目录写一条 SELECT/WITH，数字由数据库计算；四层守卫详见 [ANALYTICS.md §7](ANALYTICS.md#7-自由-sql-守卫) |
 | `portfolio` 汇总 | — | `rows` 按 红→黄→未知→绿、90 天用量倒序 |
 
 `query_usage` 的同环比不是自然周期：上期 = 问询区间起始日前一天往前推「实际有数据的天数」天。全量时额外给 Top10 客户。
@@ -148,6 +151,7 @@ Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落�
 ## 8. 已知局限
 
 - 路由是关键词规则：换一种完全不同的说法可能落到 `knowledge` 或触发误导性的意图；新增说法时改 `router.py` 的列表并补测试。
+- `sql` 意图让 LLM 写 SQL：复杂的多步问题可能生成不合规或错误 SQL，被守卫拒绝后只返回可读错误，不自动重试或改写；需要稳定口径的问题应走策展工具。
 - 一次只处理最多 5 家客户（opportunity 取前 3 家）。
 - `portfolio_health` 与 `get_quota_alerts` 需要最新配额快照；快照过期时结论沿用旧快照，输出里带 `scrapeTime` 供核对。
 - 工具 `step start/done` 事件在全部工具执行完后才成批发出，长工具链期间前端先看到的是「思考中」而非逐工具进度。
