@@ -38,6 +38,7 @@
 | 审批状态机 | `app/services/approvals.py` |
 | ingest 清洗与去重 | `app/services/ingest.py` |
 | 数据库表 | `app/db/models/` + `app/migrations/versions/` |
+| 客户名称脱敏 | `app/core/masking.py` + `app/services/masking.py` |
 | 页面 | `web/src/pages/` |
 
 ## 约定

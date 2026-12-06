@@ -1,15 +1,17 @@
 """Agent tests: routing, SQL guard, analytics formulas, end-to-end turn."""
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
 
-from app.agent.graph import TurnContext, run_turn
+from app.agent.graph import TurnContext
 from app.agent.llm import FakeChatClient
 from app.agent.router import CustomerRef, parse_timeframe, route
+from app.agent.runtime import NativeRuntime
 from app.agent.tools import get_anchor
 from app.analytics.forecast import SeriesPoint, forecast
 from app.analytics.opportunity import score as score_opportunity
@@ -19,6 +21,20 @@ from app.db.models.agent import Approval, Message, Run, RunStep, Session, User
 from app.db.models.biz import Customer, CustomerAiQuota
 from app.db.session import dispose_engine, get_session_factory
 from app.services import approvals as approvals_service
+from app.services.masking import build_masker
+
+
+class RecordingChatClient(FakeChatClient):
+    """Fake client that keeps the exact prompt the agent built."""
+
+    def __init__(self, answer: str = "（离线示例回答）", *, fail: bool = False) -> None:
+        super().__init__(answer=answer, fail=fail)
+        self.seen_messages: list[dict] = []
+
+    async def stream(self, messages, **kwargs):
+        self.seen_messages = messages
+        async for item in super().stream(messages, **kwargs):
+            yield item
 
 ANCHOR = date(2026, 7, 14)
 REFS = [
@@ -285,10 +301,10 @@ async def env():
 
 
 async def _collect(ctx: TurnContext) -> list[tuple[str, dict]]:
-    return [event async for event in run_turn(ctx)]
+    return [event async for event in NativeRuntime().run(ctx)]
 
 
-def _ctx(db, user, session, run, question, answer="测试回答 [1]"):
+def _ctx(db, user, session, run, question, answer="测试回答 [1]", client=None):
     return TurnContext(
         db=db,
         user=user,
@@ -298,7 +314,7 @@ def _ctx(db, user, session, run, question, answer="测试回答 [1]"):
         question=question,
         history=[],
         anchor=ANCHOR,
-        client=FakeChatClient(answer),
+        client=client or FakeChatClient(answer),
         cancel=asyncio.Event(),
     )
 
@@ -483,5 +499,81 @@ async def _top_customer(db) -> str:
             .limit(1)
         )
     ).first()
-    assert row is not None
+    if row is None:
+        pytest.skip("no biz.customer_ai_quota rows; import the snapshot to run this turn test")
     return row[0]
+
+
+async def test_turn_masks_prompt_answer_and_events(env):
+    factory = get_session_factory()
+    async with factory() as db:
+        admin = await db.get(User, env["admin"].id)
+        session = await db.get(Session, env["sessions"][0].id)
+        run = await _new_run(db, session, admin)
+        top = await _top_customer(db)
+        masker = await build_masker(db, None)
+        alias = masker.alias(top)
+        assert alias is not None
+
+        client = RecordingChatClient(answer=f"{top} 的用量是 42。")
+        ctx = _ctx(
+            db,
+            admin,
+            session,
+            run,
+            f"{top} 上个月用了多少？",
+            client=client,
+        )
+        events = await _collect(ctx)
+
+        prompt = json.dumps(client.seen_messages, ensure_ascii=False)
+        assert top not in prompt
+        assert alias in prompt
+
+        for kind, data in events:
+            rendered = json.dumps(data, ensure_ascii=False, default=str)
+            assert top not in rendered, f"{kind} event leaked the customer name: {rendered}"
+
+        await db.refresh(run)
+        assert run.status == "done"
+        message = (
+            await db.execute(
+                select(Message).where(Message.run_id == run.id, Message.role == "assistant")
+            )
+        ).scalar_one()
+        stored = json.dumps(message.content, ensure_ascii=False, default=str)
+        assert top not in stored
+        assert alias in message.content["text"]
+
+
+async def test_report_approval_payload_is_masked(env):
+    factory = get_session_factory()
+    async with factory() as db:
+        admin = await db.get(User, env["admin"].id)
+        session = await db.get(Session, env["sessions"][0].id)
+        run = await _new_run(db, session, admin)
+        top = await _top_customer(db)
+        masker = await build_masker(db, None)
+        alias = masker.alias(top)
+        assert alias is not None
+
+        client = RecordingChatClient(answer=f"# 报告草稿\n客户：{top}\n结论：测试。")
+        ctx = _ctx(
+            db,
+            admin,
+            session,
+            run,
+            f"给我一份{top}的续约风险报告",
+            client=client,
+        )
+        events = await _collect(ctx)
+
+        approval_events = [data for kind, data in events if kind == "approval_required"]
+        assert approval_events
+        assert top not in json.dumps(approval_events[0], ensure_ascii=False, default=str)
+
+        approval = await db.get(Approval, uuid.UUID(approval_events[0]["approvalId"]))
+        assert approval is not None
+        stored = json.dumps(approval.payload, ensure_ascii=False, default=str)
+        assert top not in stored
+        assert alias in stored

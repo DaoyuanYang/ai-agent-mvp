@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.rag.embedder import Embedder, EmbeddingError
 from app.rag.indexer import embed_pending_chunks
 from app.rag.retriever import hybrid_search
+from app.services.masking import build_masker
 
 router = APIRouter(prefix="/knowledge", tags=["knowledge"])
 
@@ -38,24 +39,29 @@ async def search(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    hits = await hybrid_search(db, q, scope=scope, limit=limit, use_rerank=True)
-    if customer:
-        hits = [hit for hit in hits if hit.customer == customer]
+    masker = await build_masker(db, scope)
+    resolved_query = masker.unmask_text(q) or q
+    resolved_customer = (masker.resolve(customer) or customer) if customer else None
+    hits = await hybrid_search(db, resolved_query, scope=scope, limit=limit, use_rerank=True)
+    if resolved_customer:
+        hits = [hit for hit in hits if hit.customer == resolved_customer]
     if doc_type:
         hits = [hit for hit in hits if hit.doc_type == doc_type]
-    return {
-        "query": q,
-        "count": len(hits),
-        "results": [
-            {
-                **hit.citation(),
-                "score": hit.score,
-                "routes": hit.routes,
-                "snippet": hit.content[:600],
-            }
-            for hit in hits
-        ],
-    }
+    return masker.mask_value(
+        {
+            "query": q,
+            "count": len(hits),
+            "results": [
+                {
+                    **hit.citation(),
+                    "score": hit.score,
+                    "routes": hit.routes,
+                    "snippet": hit.content[:600],
+                }
+                for hit in hits
+            ],
+        }
+    )
 
 
 @router.get("/documents")
@@ -68,6 +74,7 @@ async def documents(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    masker = await build_masker(db, scope)
     counts = (
         select(Chunk.document_id, func.count().label("chunk_count"))
         .group_by(Chunk.document_id)
@@ -82,7 +89,7 @@ async def documents(
     if doc_type:
         stmt = stmt.where(Document.doc_type == doc_type)
     if search:
-        pattern = f"%{search.strip()}%"
+        pattern = f"%{masker.unmask_exact(search.strip())}%"
         stmt = stmt.where(
             or_(
                 Document.title.ilike(pattern),
@@ -100,25 +107,27 @@ async def documents(
             .limit(limit)
         )
     ).all()
-    return {
-        "total": int(total),
-        "items": [
-            {
-                "id": str(document.id),
-                "title": document.title,
-                "docType": document.doc_type,
-                "customer": document.customer_name_raw,
-                "visibility": document.visibility,
-                "sourceKey": document.source_key,
-                "url": document.url,
-                "status": document.status,
-                "chunkCount": int(chunk_count),
-                "indexedAt": document.indexed_at.isoformat() if document.indexed_at else None,
-                "updatedAt": document.updated_at.isoformat() if document.updated_at else None,
-            }
-            for document, chunk_count in rows
-        ],
-    }
+    return masker.mask_value(
+        {
+            "total": int(total),
+            "items": [
+                {
+                    "id": str(document.id),
+                    "title": document.title,
+                    "docType": document.doc_type,
+                    "customer": document.customer_name_raw,
+                    "visibility": document.visibility,
+                    "sourceKey": document.source_key,
+                    "url": document.url,
+                    "status": document.status,
+                    "chunkCount": int(chunk_count),
+                    "indexedAt": document.indexed_at.isoformat() if document.indexed_at else None,
+                    "updatedAt": document.updated_at.isoformat() if document.updated_at else None,
+                }
+                for document, chunk_count in rows
+            ],
+        }
+    )
 
 
 @router.get("/stats")

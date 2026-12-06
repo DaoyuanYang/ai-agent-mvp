@@ -11,9 +11,11 @@ from collections import defaultdict
 
 from sqlalchemy import select
 
+from app.core.masking import mask_log_value
 from app.db.models.agent import EvalCase, EvalResult, EvalRun
 from app.db.session import dispose_engine, get_session_factory
 from app.rag.retriever import hybrid_search
+from app.services.masking import refresh_global_masker
 
 
 def _git_sha() -> str | None:
@@ -34,6 +36,7 @@ async def main() -> int:
 
     factory = get_session_factory()
     async with factory() as db:
+        await refresh_global_masker(db)
         cases = (
             await db.execute(select(EvalCase).order_by(EvalCase.id))
         ).scalars().all()
@@ -83,7 +86,10 @@ async def main() -> int:
                     )
                 )
             mark = "✓" if recall5 else ("~" if recall10 else "✗")
-            print(f"{mark} {case.id} rank={first_rank} {case.question[:48]}")
+            print(
+                f"{mark} {case.id} rank={first_rank} "
+                f"{mask_log_value(case.question[:48])}"
+            )
 
         metrics: dict[str, dict] = {}
         for category, values in per_category.items():

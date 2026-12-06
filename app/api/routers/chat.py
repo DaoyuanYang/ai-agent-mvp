@@ -14,14 +14,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.graph import TurnContext, load_history, run_turn
+from app.agent.cancellation import mark_redis_stop, register
+from app.agent.graph import TurnContext, load_history
 from app.agent.llm import ChatClient
-from app.agent.runtime import mark_redis_stop, register, request_stop
+from app.agent.runtime import get_runtime
 from app.agent.tools import get_anchor
 from app.auth.deps import get_current_user
 from app.core.config import get_settings
 from app.db.models.agent import Feedback, Message, Run, Session, User
 from app.db.session import get_db, get_session_factory
+from app.services.masking import build_masker, build_masker_for_user
 
 log = structlog.get_logger(__name__)
 
@@ -126,10 +128,12 @@ async def chat(
                     return
                 from app.services.scope import visible_customer_ids
 
+                scope = await visible_customer_ids(stream_db, stream_user)
+                masker = await build_masker(stream_db, scope)
                 ctx = TurnContext(
                     db=stream_db,
                     user=stream_user,
-                    scope=await visible_customer_ids(stream_db, stream_user),
+                    scope=scope,
                     session=session_row,
                     run=run_row,
                     question=message,
@@ -139,10 +143,12 @@ async def chat(
                     anchor=await get_anchor(stream_db),
                     client=ChatClient(),
                     cancel=register(run_id),
+                    masker=masker,
                 )
+                runtime = get_runtime()
                 try:
-                    async for event, data in run_turn(ctx):
-                        yield _sse(event, data)
+                    async for event, data in runtime.run(ctx):
+                        yield _sse(event, masker.mask_value(data))
                     finished = True
                 except Exception as exc:  # noqa: BLE001 - the stream must always close cleanly
                     log.exception("chat_stream_failed", run_id=str(run_id), error=str(exc))
@@ -181,7 +187,7 @@ async def stop(
     run = await db.get(Run, run_id)
     if run is None or run.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "run_not_found")
-    stopped = request_stop(run_id)
+    stopped = await get_runtime().stop(run_id)
     await mark_redis_stop(run_id)
     return {"stopped": stopped, "runId": str(run_id)}
 
@@ -212,11 +218,12 @@ async def list_sessions(
             )
         ).all()
         counts = {session_id: count for session_id, count in count_rows}
+    masker = await build_masker_for_user(db, user)
     return {
         "sessions": [
             {
                 "id": row.id,
-                "title": row.title,
+                "title": masker.mask_text(row.title),
                 "messageCount": counts.get(row.id, 0),
                 "createdAt": row.created_at.isoformat() if row.created_at else None,
                 "updatedAt": row.updated_at.isoformat() if row.updated_at else None,
@@ -232,11 +239,13 @@ async def create_session(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    masker = await build_masker_for_user(db, user)
     session_id = uuid.uuid4().hex
+    title = (body.title if body and body.title else "新会话")[:80]
     session = Session(
         id=session_id,
         user_id=user.id,
-        title=(body.title if body and body.title else "新会话")[:80],
+        title=masker.mask_text(title),
         langgraph_thread_id=session_id,
     )
     db.add(session)
@@ -262,20 +271,23 @@ async def get_session(
             .limit(limit)
         )
     ).scalars().all()
-    return {
-        "id": session.id,
-        "title": session.title,
-        "messages": [
-            {
-                "id": str(row.id),
-                "runId": str(row.run_id) if row.run_id else None,
-                "role": row.role,
-                "content": row.content,
-                "createdAt": row.created_at.isoformat() if row.created_at else None,
-            }
-            for row in rows
-        ],
-    }
+    masker = await build_masker_for_user(db, user)
+    return masker.mask_value(
+        {
+            "id": session.id,
+            "title": session.title,
+            "messages": [
+                {
+                    "id": str(row.id),
+                    "runId": str(row.run_id) if row.run_id else None,
+                    "role": row.role,
+                    "content": row.content,
+                    "createdAt": row.created_at.isoformat() if row.created_at else None,
+                }
+                for row in rows
+            ],
+        }
+    )
 
 
 @sessions_router.delete("/{session_id}")

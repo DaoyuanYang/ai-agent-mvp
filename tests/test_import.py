@@ -108,7 +108,7 @@ def test_database_matches_snapshot():
 
     rows, total, customers, dup, max_date = asyncio.run(run())
     if rows == 0:
-        pytest.skip("production snapshot not imported into this database")
+        pytest.skip("biz.customer_ai_quota is empty; import the snapshot to run this check")
     assert rows == 107745
     assert total == 32667955
     assert customers == 366

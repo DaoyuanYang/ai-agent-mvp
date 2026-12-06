@@ -25,6 +25,7 @@
 - `api/chat.ts`：会话 CRUD、停止、反馈，以及手写 SSE 读取器 `streamChat()`。
 - `api/knowledge.ts`：检索、文档、统计、reindex、删除。
 - 开发时 Vite `server.proxy` 把 `/api` 转发到 `http://localhost:8000`，因此前端代码里始终用相对路径 `/api`。
+- **客户名称**：前端拿到的 `customer.name` / `customerName` 已经是服务端生成的拟真假名（如 `深圳星海科技有限公司`），可直接用于展示、URL 查询参数与 CSV 导出；不要尝试还原真实名称。假名在服务端可逆，`/api/dashboard/customers/{ name }`、`compare?names=`、知识库筛选都接受假名。
 
 ## 3. SSE 客户端
 

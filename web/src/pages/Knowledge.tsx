@@ -87,7 +87,7 @@ export default function KnowledgePage() {
         <form className="flex gap-2" onSubmit={runSearch}>
           <input
             className="input flex-1"
-            placeholder="问点什么，例如：深圳杉岩的 AI 使用现状 / 额度 burn rate 判断标准"
+            placeholder="问点什么，例如：星海科技有限公司的 AI 使用现状 / 额度 burn rate 判断标准"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />

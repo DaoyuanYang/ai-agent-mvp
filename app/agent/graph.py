@@ -21,12 +21,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent import prompts, tools
+from app.agent.cancellation import clear as clear_cancel
 from app.agent.llm import ChatClient, LLMError, LLMUsage, estimate_cost
 from app.agent.router import Route, load_customer_refs
 from app.agent.router import route as route_question
-from app.agent.runtime import clear as clear_cancel
 from app.core.config import get_settings
+from app.core.masking import NameMasker, StreamingMasker
 from app.db.models.agent import Message, Run, RunStep, Session, User
+from app.services.masking import build_masker
 
 log = structlog.get_logger(__name__)
 
@@ -43,6 +45,7 @@ class TurnContext:
     anchor: date
     client: ChatClient
     cancel: asyncio.Event
+    masker: NameMasker | None = None
 
 
 def _summarize(tool: str, result: dict) -> dict:
@@ -139,11 +142,15 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
     error_detail: str | None = None
     approval_payload: dict | None = None
     routed = None
+    route_display: dict = {}
 
     try:
+        masker = ctx.masker or await build_masker(ctx.db, ctx.scope)
         refs = await load_customer_refs(ctx.db)
-        routed: Route = route_question(ctx.question, refs, ctx.anchor)
-        yield "step", {"node": "router", "status": "done", "detail": routed.as_dict()}
+        routing_question = masker.unmask_text(ctx.question) or ctx.question
+        routed: Route = route_question(routing_question, refs, ctx.anchor)
+        route_display = masker.mask_value(routed.as_dict())
+        yield "step", {"node": "router", "status": "done", "detail": route_display}
         await _persist_step(
             ctx,
             node="router",
@@ -154,7 +161,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
         )
 
         if routed.intent == "clarify":
-            text = prompts.clarify_answer(ctx.question, routed.as_dict())
+            text = masker.mask_text(prompts.clarify_answer(ctx.question, route_display)) or ""
             for index in range(0, len(text), 12):
                 if ctx.cancel.is_set():
                     status = "stopped"
@@ -173,7 +180,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                 first_token_ms=first_token_ms,
                 status=status,
                 error=None,
-                route=routed.as_dict(),
+                route=route_display,
             )
             yield "final", {
                 "runId": str(ctx.run.id),
@@ -225,7 +232,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                         "tool": name,
                         "status": "done",
                         "latencyMs": latency,
-                        "summary": _summarize(name, result),
+                        "summary": masker.mask_value(_summarize(name, result)),
                     },
                 )
             )
@@ -236,7 +243,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                 "rag_search",
                 lambda: tools.tool_rag_search(
                     ctx.db,
-                    ctx.question,
+                    routing_question,
                     ctx.scope,
                     customer=routed.customer_names[0] if routed.customer_names else None,
                 ),
@@ -275,7 +282,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                     "rag_search",
                     lambda: tools.tool_rag_search(
                         ctx.db,
-                        ctx.question,
+                        routing_question,
                         ctx.scope,
                         customer=routed.customer_names[0] if routed.customer_names else None,
                     ),
@@ -350,22 +357,28 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
             yield event
 
         for citation in citations:
-            yield "citation", citation
+            yield "citation", masker.mask_value(citation)
         for chart in charts:
-            yield "chart", {"option": chart}
+            yield "chart", {"option": masker.mask_value(chart)}
 
         if ctx.cancel.is_set():
             status = "stopped"
 
+        masked_question = masker.mask_text(ctx.question) or ""
+        masked_tool_results = masker.mask_value(tool_results)
+        masked_citations = masker.mask_value(citations)
+        masked_history = masker.mask_value(ctx.history)
         messages = prompts.build_messages(
-            question=ctx.question,
-            route=routed.as_dict(),
-            tool_results=tool_results,
-            citations=citations,
-            history=ctx.history,
+            question=masked_question,
+            route=route_display,
+            tool_results=masked_tool_results,
+            citations=masked_citations,
+            history=masked_history,
             anchor=ctx.anchor.isoformat(),
             report=routed.intent == "report",
         )
+        content_masker = StreamingMasker(masker)
+        reasoning_masker = StreamingMasker(masker)
         if status != "stopped":
             max_tokens = (
                 get_settings().llm_max_tokens_report if routed.intent == "report" else None
@@ -374,16 +387,28 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                 if "delta" in item:
                     if first_token_ms is None:
                         first_token_ms = int((time.monotonic() - started) * 1000)
-                    answer_parts.append(item["delta"])
-                    yield "token", {"content": item["delta"], "kind": "content"}
+                    visible = content_masker.feed(item["delta"])
+                    if visible:
+                        answer_parts.append(visible)
+                        yield "token", {"content": visible, "kind": "content"}
                 elif "reasoning" in item:
-                    yield "token", {"content": item["reasoning"], "kind": "reasoning"}
+                    visible = reasoning_masker.feed(item["reasoning"])
+                    if visible:
+                        yield "token", {"content": visible, "kind": "reasoning"}
                 elif "usage" in item:
                     usage = _usage_or_estimate(item["usage"], "".join(answer_parts))
+        tail = content_masker.flush()
+        if tail:
+            answer_parts.append(tail)
+            yield "token", {"content": tail, "kind": "content"}
+        reasoning_tail = reasoning_masker.flush()
+        if reasoning_tail:
+            yield "token", {"content": reasoning_tail, "kind": "reasoning"}
         if ctx.cancel.is_set():
             status = "stopped"
 
         final_text = "".join(answer_parts)
+        masked_charts = masker.mask_value(charts)
         if not final_text.strip() and status == "done":
             # Reasoning models can burn the whole token budget on hidden
             # reasoning and return no visible text. Say so instead of
@@ -403,11 +428,12 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                 ctx.db,
                 run=ctx.run,
                 user=ctx.user,
-                question=ctx.question,
+                question=masked_question,
                 draft=final_text,
-                citations=citations,
-                route=routed.as_dict(),
+                citations=masked_citations,
+                route=route_display,
                 anchor=ctx.anchor,
+                masker=masker,
             )
             yield "approval_required", approval_payload
             status = "waiting_approval"
@@ -415,14 +441,14 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
         await _finish(
             ctx,
             final_text,
-            citations=citations,
-            charts=charts,
+            citations=masked_citations,
+            charts=masked_charts,
             usage=usage,
             started=started,
             first_token_ms=first_token_ms,
             status=status,
             error=error_detail,
-            route=routed.as_dict() if routed else {},
+            route=route_display,
         )
         yield "final", {
             "runId": str(ctx.run.id),
@@ -433,7 +459,7 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
                 "costCny": estimate_cost(usage),
             },
             "latencyMs": int((time.monotonic() - started) * 1000),
-            "citations": citations,
+            "citations": masked_citations,
             "approvalId": approval_payload.get("approvalId") if approval_payload else None,
         }
     except LLMError as exc:
@@ -448,21 +474,21 @@ async def run_turn(ctx: TurnContext) -> AsyncIterator[tuple[str, dict]]:
         await _finish(
             ctx,
             partial or message,
-            citations=citations,
-            charts=charts,
+            citations=masker.mask_value(citations),
+            charts=masker.mask_value(charts),
             usage=usage,
             started=started,
             first_token_ms=first_token_ms,
             status=status,
             error=error_detail,
-            route=routed.as_dict() if routed else {},
+            route=route_display,
         )
         yield "final", {
             "runId": str(ctx.run.id),
             "status": status,
             "usage": {"promptTokens": 0, "completionTokens": 0, "costCny": 0},
             "latencyMs": int((time.monotonic() - started) * 1000),
-            "citations": citations,
+            "citations": masker.mask_value(citations),
         }
     finally:
         clear_cancel(ctx.run.id)

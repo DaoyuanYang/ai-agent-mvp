@@ -23,6 +23,7 @@ from app.db.models.agent import User
 from app.db.models.biz import Customer
 from app.db.session import get_db
 from app.services.audit import write_audit
+from app.services.masking import build_masker
 from app.services.scope import visible_customer_ids
 from app.services.users import upsert_user
 
@@ -176,4 +177,9 @@ async def my_customers(
     if scope is not None:
         stmt = stmt.where(Customer.id.in_(scope))
     rows = (await db.execute(stmt)).all()
-    return {"customers": [{"id": str(r.id), "name": r.customer_name} for r in rows]}
+    masker = await build_masker(db, scope)
+    return {
+        "customers": [
+            {"id": str(r.id), "name": masker.mask_text(r.customer_name)} for r in rows
+        ]
+    }

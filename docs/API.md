@@ -6,6 +6,7 @@
 - 时间格式：ISO 8601（日期 `YYYY-MM-DD`，时间带时区）。
 - 错误体统一为 FastAPI 形式 `{"detail": "<code>"}`，`detail` 为稳定的机器可读串（见各端点）。
 - 角色：`admin` / `manager` / `member`。`member` 只能访问名下客户。
+- **客户名称脱敏**：所有响应（含 SSE、导出与报告草稿）中的客户名称都替换为拟真假名，如 `深圳星海科技有限公司`、`杭州远景数据科技有限公司`。同一响应/会话内同一客户始终使用同一假名；数值、日期、产品与图表结构不变。请求中的 `customer`/`name`/`names` 参数既接受假名，也接受服务端内部已知的真实名称。真实名称与假名的映射只保存在服务端，不进入响应、prompt 或日志。详见 [SECURITY.md](SECURITY.md#客户名称脱敏)。
 
 ---
 
@@ -31,7 +32,7 @@ Cookie 属性：`httpOnly`、`SameSite=Lax`、`Path=/`、`max_age=JWT_TTL_HOURS`
 请求：
 
 ```json
-{ "message": "谷雨上个月妙搭用了多少？", "sessionId": "可选，hex 会话 id" }
+{ "message": "深圳星海科技有限公司上个月妙搭用了多少？", "sessionId": "可选，hex 会话 id" }
 ```
 
 - `message`：1–4000 字符。
@@ -48,6 +49,31 @@ Cookie 属性：`httpOnly`、`SameSite=Lax`、`Path=/`、`max_age=JWT_TTL_HOURS`
 ```
 
 `stopped=false` 表示该 run 不在当前进程的注册表中（已结束，或请求落到了另一个 worker —— 见[架构 §11](ARCHITECTURE.md#11-已知边界)）。
+
+### GET `/api/agent/runtime`
+
+返回当前请求的 Agent 运行时、是否可用与能力声明（需登录）。
+
+```json
+{
+  "runtime": "native",
+  "requested": "native",
+  "default": "native",
+  "available": true,
+  "supported": ["native"],
+  "capabilities": {
+    "streaming": true,
+    "citations": true,
+    "charts": true,
+    "approval": true,
+    "usage": true,
+    "stop": true,
+    "disconnect_persisted": true
+  }
+}
+```
+
+`requested` 是 `AGENT_RUNTIME` 的值；未知值回退 `runtime=native` 且 `available=false`。当前只支持 `native`（见 [ADR 0002](adr/0002-agent-runtime.md)）。
 
 ### 会话
 
@@ -101,7 +127,7 @@ data: <json>
 ```json
 {
   "intent": "usage_analysis",
-  "customers": ["广州谷雨"],
+  "customers": ["深圳星海科技有限公司"],
   "allCustomers": false,
   "start": "2026-06-15",
   "end": "2026-07-14",
@@ -127,7 +153,7 @@ data: <json>
 ```json
 {
   "customers": [
-    {"id": "客户名", "name": "客户名", "industries": {"l1": "…", "l2": "…"}, "aliases": ["…"]}
+    {"id": "深圳星海科技有限公司", "name": "深圳星海科技有限公司", "industries": {"l1": "…", "l2": "…"}, "aliases": []}
   ],
   "industries": {"l1": ["…"], "l2": ["…"]}
 }
@@ -141,7 +167,7 @@ data: <json>
 
 ```json
 {
-  "customer": {"id": "客户名", "name": "客户名"},
+  "customer": {"id": "深圳星海科技有限公司", "name": "深圳星海科技有限公司"},
   "dates": ["2026-07-01", "…"],
   "series": [{"name": "妙搭", "data": [1,2], "total": 3, "color": "#5B8FF9"}],
   "kpi": {"totalAll": 3, "avgDaily": 1, "days": 2, "productCount": 1},
@@ -176,12 +202,12 @@ data: <json>
 
 ### GET `/api/dashboard/compare?names=a,b`
 
-`names` 可重复或逗号分隔，去重后最多 5 个。`member` 请求不可见客户时，该客户仍按请求顺序出现在 `customers` 中，但 `dates`/`daily` 为空、KPI 为 0——不报 404，避免批量对比时整体失败。
+`names` 可重复或逗号分隔，去重后最多 5 个；每项可以是假名或真实名称。`member` 请求不可见客户时，该客户仍按请求顺序出现在 `customers` 中，但 `dates`/`daily` 为空、KPI 为 0——不报 404，避免批量对比时整体失败。响应中的 `name` 始终是拟真假名。
 
 ```json
 {
   "customers": [
-    {"name": "A", "dates": ["…"], "daily": [1], "kpi": {"totalAll": 1, "avgDaily": 1, "days": 1}}
+    {"name": "深圳星海科技有限公司", "dates": ["…"], "daily": [1], "kpi": {"totalAll": 1, "avgDaily": 1, "days": 1}}
   ],
   "syncedAt": "…",
   "dataMaxDate": "…"
@@ -190,7 +216,7 @@ data: <json>
 
 ### GET `/api/my-customers`
 
-返回当前用户担任任一角色的客户数组（字段：`customerId`、`customerName`、`roles`、`myRoles`、`syncedAt`、`industries`、`quotaSummary`）。admin/manager 若没有 assignments 行则返回空数组。
+返回当前用户担任任一角色的客户数组（字段：`customerId`、`customerName`、`roles`、`myRoles`、`syncedAt`、`industries`、`quotaSummary`）。`customerName` 为拟真假名；`roles` 中的姓名是内部人员，不做客户名脱敏。admin/manager 若没有 assignments 行则返回空数组。
 
 ---
 
@@ -309,6 +335,7 @@ GET  /api/me
 GET  /api/me/customers
 POST /api/chat
 POST /api/chat/{run_id}/stop
+GET  /api/agent/runtime
 GET  /api/sessions
 POST /api/sessions
 GET  /api/sessions/{session_id}

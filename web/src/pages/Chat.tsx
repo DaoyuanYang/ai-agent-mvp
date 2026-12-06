@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import EChart from "../components/EChart";
+import { api } from "../api/client";
 import { chatApi, streamChat } from "../api/chat";
 import type {
   ChartSpec,
@@ -36,12 +37,16 @@ interface AssistantMessage {
 
 type UiMessage = UserMessage | AssistantMessage;
 
-const SUGGESTIONS = [
-  "谷雨上个月妙搭用了多少？为什么掉了？",
-  "未来 30 天哪些客户额度会超用？",
-  "给我一份杉岩的续约风险报告",
-  "画一下这 20 家客户的 90 天用量趋势",
-];
+const EXAMPLE_FALLBACK = "某客户";
+
+function buildSuggestions(exampleName: string): string[] {
+  return [
+    `${exampleName}上个月妙搭用了多少？为什么掉了？`,
+    "未来 30 天哪些客户额度会超用？",
+    `给我一份${exampleName}的续约风险报告`,
+    "画一下这 20 家客户的 90 天用量趋势",
+  ];
+}
 
 const STEP_LABEL: Record<string, string> = {
   rag_search: "知识检索",
@@ -394,6 +399,8 @@ function toUiMessages(rows: StoredMessage[]): UiMessage[] {
 export default function ChatPage() {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [exampleName, setExampleName] = useState(EXAMPLE_FALLBACK);
+  const suggestions = useMemo(() => buildSuggestions(exampleName), [exampleName]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [input, setInput] = useState("");
@@ -418,6 +425,20 @@ export default function ChatPage() {
   useEffect(() => {
     refreshSessions();
   }, [refreshSessions]);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .customers()
+      .then((res) => {
+        const first = res.customers[0]?.name;
+        if (!cancelled && first) setExampleName(first);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -691,7 +712,7 @@ export default function ChatPage() {
                 hint="我可以查询客户 AI 用量、分析趋势与风险、检索客户全景文档、生成报告草稿（报告需审批后发送）。"
               />
               <div className="grid w-full max-w-lg grid-cols-1 gap-2 sm:grid-cols-2">
-                {SUGGESTIONS.map((item) => (
+                {suggestions.map((item) => (
                   <button
                     key={item}
                     onClick={() => send(item)}

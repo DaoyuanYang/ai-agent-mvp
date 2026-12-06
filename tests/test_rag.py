@@ -110,6 +110,8 @@ async def kb():
             "open_id": open_id,
             "name_a": name_a,
             "name_b": name_b,
+            "customer_a_id": customer_a.id,
+            "customer_b_id": customer_b.id,
             "stats": stats,
         }
 
@@ -192,20 +194,26 @@ async def test_embedding_failure_keeps_keyword_search(kb):
         assert any("无向量文档" == hit.title for hit in hits)
 
 
-async def test_search_respects_customer_scope(client, kb, monkeypatch):
+async def test_search_respects_customer_scope(client, kb, monkeypatch, alias_lookup):
     from app.rag import retriever as retriever_module
 
     monkeypatch.setattr(
         retriever_module, "Embedder", lambda: Embedder(provider="fake")
     )
 
+    member_scope = {kb["customer_a_id"]}
+    alias_a = await alias_lookup(kb["name_a"], member_scope)
+    alias_b_for_member = await alias_lookup(kb["name_b"], member_scope)
+
     await _login(client, f"知识库成员-{kb['suffix']}", "member", open_id=kb["open_id"])
     response = await client.get("/api/knowledge/search", params={"q": kb["token"]})
     assert response.status_code == 200
     titles = [item["title"] for item in response.json()["results"]]
-    assert any(kb["name_a"] in title for title in titles)
+    assert any(alias_a in title for title in titles)
     assert any("团队方法论" == title for title in titles)
-    assert not any(kb["name_b"] in title for title in titles)
+    assert not any(alias_b_for_member in title for title in titles)
+    assert kb["name_a"] not in response.text
+    assert kb["name_b"] not in response.text
 
     documents = (await client.get("/api/knowledge/documents")).json()
     keys = [item["sourceKey"] for item in documents["items"]]
@@ -216,7 +224,9 @@ async def test_search_respects_customer_scope(client, kb, monkeypatch):
     await _login(client, f"知识库管理员-{kb['suffix']}", "admin")
     admin_hits = (await client.get("/api/knowledge/search", params={"q": kb["token"]})).json()
     admin_titles = [item["title"] for item in admin_hits["results"]]
-    assert any(kb["name_b"] in title for title in admin_titles)
+    alias_b = await alias_lookup(kb["name_b"], None)
+    assert any(alias_b in title for title in admin_titles)
+    assert kb["name_b"] not in str(admin_hits)
 
     stats = (await client.get("/api/knowledge/stats")).json()
     assert stats["documents"] >= 3
