@@ -2,7 +2,7 @@
 
 import asyncio
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import delete, func, select
@@ -16,7 +16,7 @@ from app.analytics.opportunity import score as score_opportunity
 from app.analytics.portfolio import classify_customer
 from app.analytics.sql_guard import SQLGuardError, validate
 from app.db.models.agent import Approval, Message, Run, RunStep, Session, User
-from app.db.models.biz import CustomerAiQuota
+from app.db.models.biz import Customer, CustomerAiQuota
 from app.db.session import dispose_engine, get_session_factory
 from app.services import approvals as approvals_service
 
@@ -224,6 +224,36 @@ async def env():
             )
             db.add(session)
             sessions.append(session)
+
+        # Turn tests need at least one customer with usage so that router/tool
+        # lookups resolve; CI has no imported production snapshot.
+        customer_name = f"Agent测试客户-{suffix}"
+        customer = Customer(customer_name=customer_name)
+        db.add(customer)
+        await db.flush()
+        quota_ids = [f"agent-quota-{suffix}-1", f"agent-quota-{suffix}-2"]
+        db.add_all(
+            [
+                CustomerAiQuota(
+                    record_id=quota_ids[0],
+                    customer_id=customer.id,
+                    customer_name=customer_name,
+                    record_date=date(2026, 6, 15),
+                    total=120,
+                    miaoda=80,
+                    synced_at=datetime(2026, 6, 16, tzinfo=UTC),
+                ),
+                CustomerAiQuota(
+                    record_id=quota_ids[1],
+                    customer_id=customer.id,
+                    customer_name=customer_name,
+                    record_date=date(2026, 7, 10),
+                    total=90,
+                    miaoda=60,
+                    synced_at=datetime(2026, 7, 11, tzinfo=UTC),
+                ),
+            ]
+        )
         await db.commit()
 
         yield {
@@ -231,6 +261,9 @@ async def env():
             "manager": manager,
             "member": member,
             "sessions": sessions,
+            "customer_id": customer.id,
+            "customer_name": customer_name,
+            "quota_ids": quota_ids,
         }
 
         ids = [user.id for user in (admin, manager, member)]
@@ -242,6 +275,10 @@ async def env():
         )
         await db.execute(delete(Run).where(Run.session_id.in_(session_ids)))
         await db.execute(delete(Session).where(Session.id.in_(session_ids)))
+        await db.execute(
+            delete(CustomerAiQuota).where(CustomerAiQuota.record_id.in_(quota_ids))
+        )
+        await db.execute(delete(Customer).where(Customer.id == customer.id))
         await db.execute(delete(User).where(User.id.in_(ids)))
         await db.commit()
     await dispose_engine()
