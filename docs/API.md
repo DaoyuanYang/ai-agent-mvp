@@ -49,6 +49,31 @@ Cookie 属性：`httpOnly`、`SameSite=Lax`、`Path=/`、`max_age=JWT_TTL_HOURS`
 
 `stopped=false` 表示该 run 不在当前进程的注册表中（已结束，或请求落到了另一个 worker —— 见[架构 §11](ARCHITECTURE.md#11-已知边界)）。
 
+### GET `/api/agent/runtime`
+
+返回当前请求的 Agent 运行时、是否可用与能力声明（需登录）。
+
+```json
+{
+  "runtime": "native",
+  "requested": "native",
+  "default": "native",
+  "available": true,
+  "supported": ["native"],
+  "capabilities": {
+    "streaming": true,
+    "citations": true,
+    "charts": true,
+    "approval": true,
+    "usage": true,
+    "stop": true,
+    "disconnect_persisted": true
+  }
+}
+```
+
+`requested` 是 `AGENT_RUNTIME` 的值；未知值回退 `runtime=native` 且 `available=false`。当前只支持 `native`（见 [ADR 0002](adr/0002-agent-runtime.md)）。
+
 ### 会话
 
 | 方法 | 路径 | 说明 |
@@ -309,6 +334,7 @@ GET  /api/me
 GET  /api/me/customers
 POST /api/chat
 POST /api/chat/{run_id}/stop
+GET  /api/agent/runtime
 GET  /api/sessions
 POST /api/sessions
 GET  /api/sessions/{session_id}

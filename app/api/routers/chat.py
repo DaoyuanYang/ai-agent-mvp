@@ -14,9 +14,10 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agent.graph import TurnContext, load_history, run_turn
+from app.agent.cancellation import mark_redis_stop, register
+from app.agent.graph import TurnContext, load_history
 from app.agent.llm import ChatClient
-from app.agent.runtime import mark_redis_stop, register, request_stop
+from app.agent.runtime import get_runtime
 from app.agent.tools import get_anchor
 from app.auth.deps import get_current_user
 from app.core.config import get_settings
@@ -140,8 +141,9 @@ async def chat(
                     client=ChatClient(),
                     cancel=register(run_id),
                 )
+                runtime = get_runtime()
                 try:
-                    async for event, data in run_turn(ctx):
+                    async for event, data in runtime.run(ctx):
                         yield _sse(event, data)
                     finished = True
                 except Exception as exc:  # noqa: BLE001 - the stream must always close cleanly
@@ -181,7 +183,7 @@ async def stop(
     run = await db.get(Run, run_id)
     if run is None or run.user_id != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "run_not_found")
-    stopped = request_stop(run_id)
+    stopped = await get_runtime().stop(run_id)
     await mark_redis_stop(run_id)
     return {"stopped": stopped, "runId": str(run_id)}
 

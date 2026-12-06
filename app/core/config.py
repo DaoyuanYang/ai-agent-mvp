@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     app_env: str = "dev"  # dev | test | production
     log_level: str = "INFO"
     api_prefix: str = "/api"
+    # Agent engine selected for chat turns. Only "native" ships today; an
+    # unknown value falls back to native and is reported by /api/agent/runtime.
+    agent_runtime: str = "native"
 
     # --- database ---
     database_url: str = "postgresql+asyncpg://localhost:5432/xinqidian_dev"

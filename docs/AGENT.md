@@ -1,8 +1,17 @@
 # Agent 设计
 
-Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落库」的一轮会话。实现为 `app/agent/graph.py:run_turn()` 这个 async generator，节点边界与方案里的 LangGraph 拓扑一致，替换驱动即可迁移（见 [ADR 0001](adr/0001-agent-orchestrator.md)）。
+Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落库」的一轮会话。实现为 `app/agent/graph.py:run_turn()` 这个 async generator，节点边界与方案里的 LangGraph 拓扑一致，替换驱动即可迁移（见 [ADR 0001](adr/0001-agent-orchestrator.md)）。运行时由 `app/agent/runtime.py` 的 `AgentRuntime` 协议选择，默认的 `NativeRuntime` 原样包装 `run_turn()`（见 [ADR 0002](adr/0002-agent-runtime.md)）。
 
 核心纪律：**路由、实体、数字全部不经过 LLM**。LLM 只做最后一段自然语言合成。
+
+## 0. 可替换的运行时
+
+- `app/agent/runtime.py` 定义 `AgentRuntime` 协议：`run(ctx)` 逐条产出 `(SSE 事件, payload)`，`stop(run_id)` 请求取消；`RuntimeCapabilities` 声明该引擎是否提供流式 token、引用、图表、审批、用量与停止语义。
+- `NativeRuntime` 只把现有 `run_turn()` 包了一层，因此默认路径的 SSE 帧、落库与停止行为不变。现有的 agent 端到端测试经由 `NativeRuntime` 收集事件，顺带覆盖适配器。
+- `AGENT_RUNTIME` 选择引擎，默认 `native`；未知值回退 native，并打 `agent_runtime_unknown` 警告。
+- `GET /api/agent/runtime` 返回 `runtime / requested / default / available / supported / capabilities`，供前端与服务排查使用。
+- 当前只注册 `native`。DSH 适配器没有随本期落地，原因见 [ADR 0002](adr/0002-agent-runtime.md)：DSH 0.2.1-rc.2 的 SDK/headless 面没有实时 token 流、没有单 run 取消、也没有把审批回传给平台的通道，且其模型驱动的工具循环与「路由/数字不经过 LLM」冲突。
+- 新增运行时必须产出同一套 `(event, data)`，并自行负责 run/step/message/usage 落库；`chat.py` 只做转发与断连落库。
 
 ## 1. 一轮请求的生命周期
 
@@ -121,7 +130,7 @@ Agent 是「问题 → 确定性路由 → 策展工具 → LLM 合成 → 落�
 
 停止的机制：
 
-- 每个 run 在进程内注册一个 `asyncio.Event`（`app/agent/runtime.py`）。`POST /api/chat/{run_id}/stop` 先确认 run 属于当前用户，然后置位；同时 best-effort 写 Redis `xq:stop:{run_id}`（留给未来多实例）。
+- 每个 run 在进程内注册一个 `asyncio.Event`（`app/agent/cancellation.py`）。`POST /api/chat/{run_id}/stop` 先确认 run 属于当前用户，然后置位；同时 best-effort 写 Redis `xq:stop:{run_id}`（留给未来多实例）。
 - LLM 流用 `_stream_with_stop()` 包装，每 200ms 检查一次取消，因此停止延迟 <1s。
 - 工具执行阶段不轮询取消；停止请求会在工具结束后、调用 LLM 前生效。
 - **多 worker 限制**：stop 请求落到另一个 worker 时只能写 Redis 键，当前流不会立即中断。生产要么单实例，要么会话粘滞。
