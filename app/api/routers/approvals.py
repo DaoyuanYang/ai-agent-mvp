@@ -12,6 +12,7 @@ from app.auth.deps import get_current_user
 from app.db.models.agent import User
 from app.db.session import get_db
 from app.services import approvals as service
+from app.services.masking import build_masker_for_user
 
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
@@ -31,7 +32,8 @@ async def list_approvals(
     rows = await service.list_approvals(db, status=status_filter, limit=limit)
     if user.role not in {"admin", "manager"}:
         rows = [row for row in rows if row["requestedBy"] == str(user.id)]
-    return {"approvals": rows}
+    masker = await build_masker_for_user(db, user)
+    return {"approvals": masker.mask_value(rows)}
 
 
 @router.get("/{approval_id}")
@@ -45,7 +47,8 @@ async def get_approval(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "approval_not_found")
     if user.role not in {"admin", "manager"} and approval.requested_by != user.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "approval_not_found")
-    return service._payload(approval)
+    masker = await build_masker_for_user(db, user)
+    return masker.mask_value(service._payload(approval))
 
 
 @router.post("/{approval_id}/decide")
@@ -60,14 +63,17 @@ async def decide(
     approval = await service.get_approval(db, approval_id)
     if approval is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "approval_not_found")
+    masker = await build_masker_for_user(db, user)
     try:
-        return await service.decide(
+        result = await service.decide(
             db,
             approval=approval,
             user=user,
             decision=body.decision,
             comment=body.comment,
+            masker=masker,
         )
+        return masker.mask_value(result)
     except PermissionError as exc:
         raise HTTPException(status.HTTP_403_FORBIDDEN, str(exc)) from exc
     except ValueError as exc:

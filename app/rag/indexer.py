@@ -10,6 +10,7 @@ import structlog
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.masking import get_global_masker
 from app.db.models.agent import Chunk, Document
 from app.db.models.biz import Customer
 from app.rag.chunker import Chunk as ParsedChunk
@@ -17,6 +18,7 @@ from app.rag.chunker import chunk_markdown
 from app.rag.embedder import Embedder, EmbeddingError
 from app.rag.loader import LoadedDocument
 from app.rag.text import normalize_customer_name, token_text
+from app.services.masking import refresh_global_masker
 
 log = structlog.get_logger(__name__)
 
@@ -225,6 +227,7 @@ async def index_local_documents(
     prune: bool = True,
 ) -> IndexStats:
     stats = IndexStats(docs_seen=len(docs))
+    await refresh_global_masker(db)
     customer_index = await load_customer_index(db)
     seen_keys: set[str] = set()
 
@@ -237,7 +240,11 @@ async def index_local_documents(
                 )
         except Exception as exc:  # noqa: BLE001 - one bad file must not stop a batch
             stats.docs_failed += 1
-            stats.errors.append(f"{doc.source_key}: {exc}")
+            detail = f"{doc.source_key}: {exc}"
+            global_masker = get_global_masker()
+            stats.errors.append(
+                (global_masker.mask_text(detail) or detail) if global_masker else detail
+            )
             log.warning("document_index_failed", source_key=doc.source_key, error=str(exc))
             continue
 

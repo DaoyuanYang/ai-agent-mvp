@@ -37,9 +37,9 @@ interface AssistantMessage {
 type UiMessage = UserMessage | AssistantMessage;
 
 const SUGGESTIONS = [
-  "谷雨上个月妙搭用了多少？为什么掉了？",
+  "客户A上个月妙搭用了多少？为什么掉了？",
   "未来 30 天哪些客户额度会超用？",
-  "给我一份杉岩的续约风险报告",
+  "给我一份客户A的续约风险报告",
   "画一下这 20 家客户的 90 天用量趋势",
 ];
 

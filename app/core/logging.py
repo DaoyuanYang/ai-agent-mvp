@@ -6,6 +6,7 @@ import sys
 import structlog
 
 from app.core.config import get_settings
+from app.core.masking import mask_log_event
 
 
 def configure_logging() -> None:
@@ -25,7 +26,7 @@ def configure_logging() -> None:
         renderer = structlog.dev.ConsoleRenderer(colors=sys.stderr.isatty())
 
     structlog.configure(
-        processors=[*shared, structlog.processors.format_exc_info, renderer],
+        processors=[*shared, structlog.processors.format_exc_info, mask_log_event, renderer],
         wrapper_class=structlog.stdlib.BoundLogger,
         logger_factory=structlog.stdlib.LoggerFactory(),
         cache_logger_on_first_use=True,

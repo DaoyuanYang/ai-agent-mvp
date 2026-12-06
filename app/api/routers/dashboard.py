@@ -17,6 +17,7 @@ from app.db.models.agent import User
 from app.db.models.biz import Customer
 from app.db.session import get_db
 from app.services import dashboard as service
+from app.services.masking import build_masker, build_masker_for_user
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 my_router = APIRouter(tags=["dashboard"])
@@ -48,13 +49,16 @@ async def list_customers(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    return await service.list_customers(
+    masker = await build_masker(db, scope)
+    resolved_search = masker.unmask_exact(search.strip()) if search and search.strip() else search
+    data = await service.list_customers(
         db,
         scope,
         industries_l1=_split_csv(industries_l1),
         industries_l2=_split_csv(industries_l2),
-        search=search,
+        search=resolved_search,
     )
+    return masker.mask_value(data)
 
 
 @router.get("/overview")
@@ -65,7 +69,9 @@ async def overview(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     start, end = service.parse_range(date_from, date_to)
-    return await service.aggregate_dashboard(db, scope, start, end)
+    data = await service.aggregate_dashboard(db, scope, start, end)
+    masker = await build_masker(db, scope)
+    return masker.mask_value(data)
 
 
 @router.get("/compare")
@@ -76,9 +82,12 @@ async def compare(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
+    masker = await build_masker(db, scope)
     unique = list(dict.fromkeys(_split_csv(names)))[:5]
+    resolved = [masker.resolve(name) or name for name in unique]
     start, end = service.parse_range(date_from, date_to)
-    return await service.compare_customers(db, scope, unique, start, end)
+    data = await service.compare_customers(db, scope, resolved, start, end)
+    return masker.mask_value(data)
 
 
 @router.get("/customers/{name}")
@@ -89,12 +98,14 @@ async def customer_dashboard(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _ensure_visible(db, scope, name)
+    masker = await build_masker(db, scope)
+    real_name = masker.resolve(name) or name
+    await _ensure_visible(db, scope, real_name)
     start, end = service.parse_range(date_from, date_to)
-    data = await service.customer_dashboard(db, name, start, end)
+    data = await service.customer_dashboard(db, real_name, start, end)
     if data is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "customer_not_found")
-    return data
+    return masker.mask_value(data)
 
 
 @router.get("/customers/{name}/quota-summary")
@@ -103,17 +114,22 @@ async def customer_quota_summary(
     scope: set[uuid.UUID] | None = Depends(get_customer_scope),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    await _ensure_visible(db, scope, name)
+    masker = await build_masker(db, scope)
+    real_name = masker.resolve(name) or name
+    await _ensure_visible(db, scope, real_name)
     from datetime import datetime
 
-    return {
-        "data": await service.quota_summary(db, name),
-        "syncedAt": datetime.now(UTC).isoformat(),
-    }
+    return masker.mask_value(
+        {
+            "data": await service.quota_summary(db, real_name),
+            "syncedAt": datetime.now(UTC).isoformat(),
+        }
+    )
 
 
 @my_router.get("/my-customers")
 async def my_customers(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> list[dict]:
-    return await service.my_customers(db, user)
+    masker = await build_masker_for_user(db, user)
+    return masker.mask_value(await service.my_customers(db, user))
