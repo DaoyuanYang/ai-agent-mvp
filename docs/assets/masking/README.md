@@ -7,9 +7,18 @@
 - 视口：1440×1000，light theme，Chromium headless
 - 页面：运营看板（选中第一家客户）、我的客户、客户对比（前两家）
 
-采集方式：
+## 原始脱敏对比（未脱敏合成名 → `客户A` 别名）
 
 - Before：`main`（基线 `fa9a2af`）API + Web，连接临时 demo 数据库
-- After：本分支 API + Web，连接同一 demo 数据库
+- After：PR #7 分支 API + Web，连接同一 demo 数据库
 
-同一页面、同一账号、同一时间窗口下，Before 显示未脱敏的合成名称，After 显示 `客户A` / `客户B` / `客户C`；数值、日期、产品结构与图表保持一致。
+文件：`before-*.png` / `after-*.png`（`after-*` 已随拟真假名版本更新）。
+
+## 拟真假名对比（`客户A` → 拟真假名）
+
+- Before：`main`（PR #7 合并后的 `客户A` 版本；取自 `main` 的旧截图）
+- After：本分支拟真假名版本（`深圳星海科技有限公司` 等），连接同一 demo 数据库
+
+文件：`before-alias-*.png` / `after-*.png`。
+
+同一页面、同一账号、同一时间窗口下，数值、日期、产品结构与图表保持一致。

@@ -420,7 +420,9 @@ async def test_ingest_assignments_grants_scope(client):
 
         customers_response = await client.get("/api/dashboard/customers")
         customers = customers_response.json()["customers"]
-        assert [c["name"] for c in customers] == ["客户A"]
+        assert len(customers) == 1
+        assert customers[0]["name"] != name
+        assert "有限公司" in customers[0]["name"]
         assert name not in customers_response.text
 
         again = await client.post(

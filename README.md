@@ -63,14 +63,14 @@ uv run python -m scripts.import_dashboard \
 
 所有接口按登录用户做行级过滤；`member` 只能看到 `customer_assignments` 中与自己相关的客户。
 
-> 客户名称在所有 API 响应、SSE、导出与报告草稿中统一脱敏为 `客户A`、`客户B` 等稳定别名；数值、日期与图表口径不变。路径/查询参数可传别名，服务端会还原为真实名称再查询。详见 [SECURITY.md §10](docs/SECURITY.md#10-客户名称脱敏)。
+> 客户名称在所有 API 响应、SSE、导出与报告草稿中统一替换为拟真假名（如 `深圳星海科技有限公司`）；数值、日期与图表口径不变。路径/查询参数可传假名，服务端会还原为真实名称再查询。详见 [SECURITY.md §10](docs/SECURITY.md#10-客户名称脱敏)。
 
 ## 数据推送（ingest，C360 契约）
 
 ```bash
 curl -X POST http://localhost:8000/api/ingest/quota \
   -H 'Authorization: Bearer $INGEST_TOKEN' -H 'Content-Type: application/json' \
-  -d '{"source":"c360","records":[{"recordId":"r1","customerName":"客户A","recordDate":"2026-07-20","total":120,"miaoda":80}]}'
+  -d '{"source":"c360","records":[{"recordId":"r1","customerName":"示例客户有限公司","recordDate":"2026-07-20","total":120,"miaoda":80}]}'
 ```
 
 - `POST /api/ingest/quota`：clean → recordId 去重 → 业务键去重 → upsert（返回与旧看板一致的 stats）
